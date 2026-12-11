@@ -12,226 +12,274 @@
   .ohlc .row { display: flex; gap: 14px; flex-wrap: wrap; }
   .ohlc b { font-weight: 400; color: #f2f2f2; }
   .ohlc .muted { color: #555; }
+  .art { touch-action: none; }
 </style>
 </head>
 <body>
 <script src="../shared/page.js"></script>
 <script>
-/* V8 — Liquidity. The order book, drawn in FT strokes.
-   Every resting order is a horizontal stroke; the bigger the size at a level, the brighter the stroke — so
-   the book reads as bands of liquidity over time (walls, round numbers, the cluster around price), like a
-   liquidity heatmap traders know. Price is live and trades through the book: every level it takes is filled,
-   and its strokes fly off by the brand's Scatter rule (up-right when buyers lift asks, down-right when sellers
-   hit bids). Big walls can bounce it. On the right, the live depth profile (asks white, bids grey).
-   Hover a level → a preview of your order; click → place a limit order. When price reaches it, it fills with
-   a burst and your position's PnL ticks at the top — then the readout points to the real thing: your wallet.
+/* V8 — Liquidity (iteration 2: alive). The order book, drawn in FT strokes.
+   Resting orders = horizontal strokes (brightness = size) → bands of liquidity over time.
+   ALIVE: orders are placed and pulled all the time (new strokes slide in, pulled ones fly off); every fill leaves
+   a print in the history (a vertical stroke, length = size); whales sweep several levels now and then; the
+   tape scrolls; the depth profile flows.
+   INTERACT:  hover — a lit band around the level + order preview
+              click — place a limit order (up to 3); fills add up to a session PnL
+              press & drag — YOU move the market: price is pulled to your cursor, eating liquidity on the way
+              wheel — zoom the price scale
+   Filled liquidity flies off by the brand's Scatter rule (up-right on buys, down-right on sells).
    NOTE: demo market (simulated), not real data. */
 (() => {
 'use strict';
-const { mount, pointer, fitCanvas, rng, clamp, lerp, reduced, isShot } = window.FTPage;
+const { mount, pointer, fitCanvas, rng, clamp, lerp, reduced } = window.FTPage;
 const ui = mount({ key: 'v8-liquidity' });
 const P = pointer(ui.art);
 const MONO = '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace';
 const R = rng(77);
 const gauss = () => (R() + R() + R() + R() - 2) * 1.7;
 
-/* ---------- market model (levels of 0.10) ---------- */
-const TICK = .1, LV = 600, BASE = 218;               // levels cover 218.0 … 278.0
+/* ---------- model ---------- */
+const TICK = .1, LV = 600, BASE = 218;
 const priceOf = j => BASE + j * TICK;
-let p = 300.4, v = 0, target = 300, breakT = 0, lastP = 300.4;   // p in level units (→ 248.04)
+let p = 300.4, v = 0, target = 300, breakT = 0, lastP = p;
 const walls = [];
-function spawnWall(near) { walls.push({ j: Math.round(near + (R() - .5) * 80), s: .7 + R() * .3, life: 18 + R() * 40, age: 0 }); }
+const spawnWall = near => walls.push({ j: Math.round(near + (R() - .5) * 80), s: .7 + R() * .3, life: 14 + R() * 30, age: 0 });
 for (let i = 0; i < 7; i++) spawnWall(p);
 function targetLiq(j) {
   const d = Math.abs(j - p);
-  let L = .03 + .3 * Math.exp(-d / 9);                                // the cluster around price
-  if (j % 10 === 0) L += .14; if (j % 50 === 0) L += .32;              // round numbers (1.00 / 5.00)
-  for (const w of walls) { const k = Math.exp(-Math.pow((j - w.j) / 1.1, 2)); L += w.s * k * Math.min(1, w.age / 3, (w.life - w.age) / 3); }
+  let L = .03 + .3 * Math.exp(-d / 9);
+  if (j % 10 === 0) L += .14; if (j % 50 === 0) L += .32;
+  for (const w of walls) L += w.s * Math.exp(-Math.pow((j - w.j) / 1.1, 2)) * Math.min(1, w.age / 2, (w.life - w.age) / 2);
   return clamp(L);
 }
 
-/* ---------- columns (time) ---------- */
-let W = 0, H = 0, CH = { l: 0, r: 0, t: 0, b: 0 }, NOW = 0, COLW = 7, ROWH = 5, NCOL = 80;
+/* ---------- layout ---------- */
+let W = 0, H = 0, CH = { l: 0, r: 0, t: 0, b: 0 }, NOW = 0, COLW = 7, ROWH = 5, ROWH_T = 5, NCOL = 90;
+const COL_DT = .28;                                     // a new column every 0.28 s
 const cols = [];
 let center = 300;
 const rowsVis = () => Math.floor((CH.b - CH.t) / ROWH);
 const yOf = j => CH.t + (center + rowsVis() / 2 - j) * ROWH;
 const jOf = y => Math.round(center + rowsVis() / 2 - (y - CH.t) / ROWH);
-
 function newCol(prev) {
   const liq = new Float32Array(LV);
-  for (let j = 0; j < LV; j++) {
-    const tl = targetLiq(j);
-    liq[j] = clamp((prev ? lerp(prev.liq[j], tl, .14) : tl) + (R() - .5) * .07);
-  }
-  return { liq, close: p, hi: p, lo: p, born: performance.now() };
+  for (let j = 0; j < LV; j++) liq[j] = clamp((prev ? lerp(prev.liq[j], targetLiq(j), .12) : targetLiq(j)) + (R() - .5) * .06);
+  return { liq, close: p, prints: [] };
 }
 const st = fitCanvas(ui.canvas, ({ w, h }) => {
   W = w; H = h;
   const mob = w < 520;
   CH = { l: 20, r: w - (mob ? 58 : 66), t: 92, b: h - (mob ? 168 : 214) };
-  COLW = mob ? 6 : 7; ROWH = mob ? 4.5 : 5;
-  NOW = CH.r - (mob ? 54 : 72);                                        // right of NOW: live depth profile
+  COLW = mob ? 6 : 7;
+  NOW = CH.r - (mob ? 54 : 72);
   NCOL = Math.ceil((NOW - CH.l) / COLW) + 2;
 });
 
-/* ---------- particles (Scatter) ---------- */
+/* ---------- particles ---------- */
 const parts = [];
-function burst(x, y, n, dir, big) {
+function burst(x, y, n, dir, kind) {               // kind: 'fill' | 'big' | 'pull' | 'you'
   for (let i = 0; i < n; i++) {
-    if (parts.length > 1400) parts.shift();
-    parts.push({ x, y, vx: 50 + R() * (big ? 300 : 190), vy: dir * (30 + R() * (big ? 260 : 150)) + (R() - .5) * 70, a: 0, va: (R() - .5) * 10,
-      life: .7 + R() * (big ? 1 : .6), t: 0, len: 8 + R() * 9, big });
+    if (parts.length > 1600) parts.shift();
+    const big = kind === 'big' || kind === 'you';
+    parts.push({ x, y, vx: (kind === 'pull' ? 20 : 50) + R() * (big ? 320 : 190), vy: dir * (30 + R() * (big ? 280 : 150)) + (R() - .5) * 70,
+      va: (R() - .5) * 10, life: .6 + R() * (big ? 1 : .6), t: 0, len: (kind === 'pull' ? 5 : 8) + R() * 9, a: kind === 'pull' ? .45 : big ? 1 : .75 });
   }
 }
+// strokes sliding into the book (new orders)
+const adds = [];
 
-/* ---------- your order ---------- */
-let order = null, position = null, hoverJ = -1;
-ui.art.addEventListener('pointerdown', () => {
-  if (hoverJ < 0) return;
-  order = { j: hoverJ, side: hoverJ < p ? 'bid' : 'ask', t: performance.now() };
-  position = null;
+/* ---------- your orders / session / drag ---------- */
+const orders = [];
+const session = { fills: 0, pnl: 0, open: [] };    // open: [{entry, side}]
+let hoverJ = -1, press = null, dragging = false, dragStat = null;
+ui.art.addEventListener('pointerdown', e => { press = { t: performance.now(), y: P.y }; });
+addEventListener('pointerup', () => {
+  if (!press) return;
+  if (!dragging && hoverJ >= 0) {                      // short click → limit order
+    if (orders.length >= 3) orders.shift();
+    orders.push({ j: hoverJ, side: hoverJ < p ? 'bid' : 'ask', born: performance.now() });
+  }
+  press = null; dragging = false;
 });
+ui.art.addEventListener('wheel', e => { e.preventDefault(); ROWH_T = clamp(ROWH_T * (e.deltaY > 0 ? .9 : 1.1), 3, 11); }, { passive: false });
 
-/* ---------- price ---------- */
+/* ---------- market step ---------- */
 function stepMarket(dt, silent) {
   const sq = Math.sqrt(dt);
-  target += gauss() * 9 * sq;
-  target = clamp(target, 140, 460);
-  v += gauss() * 15 * sq + (-v * 1.5 + (target - p) * .9) * dt;
-  // walls: a big level ahead tends to bounce price, unless it's breaking out
-  const dir = Math.sign(v), ahead = Math.round(p + dir * 1.5);
+  target = clamp(target + gauss() * 9 * sq, 120, 480);
+  let force = -v * 1.5 + (target - p) * .9;
+  // you, dragging: price is pulled to your cursor
+  if (dragging && hoverJ >= 0) { force += (hoverJ - p) * 24 - v * 5; target = lerp(target, hoverJ, .08); }
+  v += gauss() * 15 * sq + force * dt;
   const cur = cols[cols.length - 1];
-  if (cur && breakT <= 0 && ahead > 0 && ahead < LV && cur.liq[ahead] > .78) {
-    if (R() < .55) v = -v * .5; else { breakT = .8; v *= 1.8; }
-  }
+  const dir = Math.sign(v), ahead = Math.round(p + dir * 1.5);
+  if (!dragging && cur && breakT <= 0 && cur.liq[ahead] > .78) { if (R() < .55) v = -v * .5; else { breakT = .8; v *= 1.8; } }
   breakT -= dt;
+  // whales: a market order sweeps several levels
+  if (!silent && !dragging && R() < dt / 7) { v += (R() < .5 ? -1 : 1) * (40 + R() * 50); whaleT = .6; }
   lastP = p;
   p = clamp(p + v * dt, 40, LV - 40);
   for (const w of walls) w.age += dt;
   for (let i = walls.length - 1; i >= 0; i--) if (walls[i].age > walls[i].life) walls.splice(i, 1);
-  if (R() < dt * .35) spawnWall(p);
-  // fills: every level price took in this step is consumed
-  if (cur) {
-    const a = Math.min(lastP, p), b = Math.max(lastP, p);
-    for (let j = Math.ceil(a); j <= Math.floor(b); j++) {
-      const L = cur.liq[j];
-      if (!silent && L > .12) burst(NOW, yOf(j), 1 + Math.round(L * 5), p > lastP ? -1 : 1, false);
-      cur.liq[j] = 0;
+  if (R() < dt * .5) spawnWall(p);
+  if (!cur) return;
+  const a = Math.min(lastP, p), b = Math.max(lastP, p), up = p > lastP;
+  let swept = 0;
+  for (let j = Math.ceil(a); j <= Math.floor(b); j++) {
+    const L = cur.liq[j];
+    if (L > .05) {
+      swept += L;
+      cur.prints.push({ j, s: L });
+      if (!silent) burst(NOW, yOf(j), 1 + Math.round(L * (whaleT > 0 || dragging ? 9 : 5)), up ? -1 : 1, dragging ? 'you' : whaleT > 0 ? 'big' : 'fill');
     }
-    cur.hi = Math.max(cur.hi, p); cur.lo = Math.min(cur.lo, p); cur.close = p;
+    cur.liq[j] = 0;
   }
-  // your order
-  if (!silent && order && Math.min(lastP, p) <= order.j && Math.max(lastP, p) >= order.j) {
-    burst(NOW, yOf(order.j), 34, order.side === 'bid' ? 1 : -1, true);
-    position = { entry: order.j, side: order.side === 'bid' ? 'long' : 'short', t: performance.now() };
-    order = null;
+  if (dragging && dragStat) { dragStat.swept += swept * 2.4; dragStat.moved = priceOf(p) - priceOf(dragStat.from); }
+  cur.close = p;
+  // your limit orders
+  for (let i = orders.length - 1; i >= 0; i--) {
+    const o = orders[i];
+    if (!silent && a <= o.j && b >= o.j) {
+      burst(NOW, yOf(o.j), 40, o.side === 'bid' ? 1 : -1, 'you');
+      session.fills++; session.open.push({ entry: o.j, side: o.side === 'bid' ? 1 : -1 });
+      orders.splice(i, 1);
+    }
   }
 }
-
-// pre-run the market to fill the history
-for (let i = 0; i < NCOL; i++) { stepMarket(.45, true); cols.push(newCol(cols[cols.length - 1])); }
+let whaleT = 0;
+for (let i = 0; i < 160; i++) { stepMarket(COL_DT, true); cols.push(newCol(cols[cols.length - 1])); if (cols.length > 160) cols.shift(); }
 center = p;
+
+/* ---------- order-book churn: orders placed and pulled near price ---------- */
+function churn(dt) {
+  const cur = cols[cols.length - 1];
+  const n = Math.round(dt * 70);
+  for (let k = 0; k < n; k++) {
+    const j = Math.round(p + gauss() * 14);
+    if (j < 0 || j >= LV || Math.abs(j - p) < .6) continue;
+    if (R() < .55) {                                         // new order slides in from the right
+      const add = .08 + R() * .25;
+      cur.liq[j] = clamp(cur.liq[j] + add);
+      if (add > .15) adds.push({ j, t: 0, a: add });
+    } else if (cur.liq[j] > .1) {                            // pulled order flies away
+      const take = Math.min(cur.liq[j], .1 + R() * .25);
+      cur.liq[j] -= take;
+      if (take > .14) burst(NOW + 6, yOf(j), 1, j > p ? -1 : 1, 'pull');
+    }
+  }
+}
 
 /* ---------- readout ---------- */
 const ro = document.createElement('div'); ro.className = 'ohlc mono'; ui.art.appendChild(ro);
 let roKey = '';
+const sign = x => (x >= 0 ? '+' : '−') + Math.abs(x).toFixed(2);
 function readout() {
   const last = priceOf(p).toFixed(2);
   let html, key;
-  if (position) {
-    const now = priceOf(p), e = priceOf(position.entry), pnl = (position.side === 'long' ? now / e - 1 : e / now - 1) * 100;
-    key = `pos${pnl.toFixed(2)}`;
-    html = `<div class="row"><b>Filled · ${position.side} ${e.toFixed(2)}</b><span>PnL <b>${pnl >= 0 ? '+' : '−'}${Math.abs(pnl).toFixed(2)}%</b></span></div>
-      <div class="row"><span>That one was a demo. Your real 2026 is one wallet away</span></div>`;
-  } else if (order) {
-    key = `ord${order.j}${last}`;
-    html = `<div class="row"><b>Your ${order.side} · ${priceOf(order.j).toFixed(2)}</b><span class="muted">resting</span></div>
-      <div class="row"><span>Last <b>${last}</b></span><span>Distance <b>${Math.abs(priceOf(order.j) - priceOf(p)).toFixed(2)}</b></span></div>`;
+  const upnl = session.open.reduce((s, o) => s + o.side * (priceOf(p) / priceOf(o.entry) - 1) * 100, 0);
+  if (dragging && dragStat) {
+    key = `drag${dragStat.moved.toFixed(2)}${dragStat.swept.toFixed(1)}`;
+    html = `<div class="row"><b>You're moving the market</b></div>
+      <div class="row"><span>Moved <b>${sign(dragStat.moved)}</b></span><span>Swept <b>${dragStat.swept.toFixed(1)}M</b></span><span>Last <b>${last}</b></span></div>`;
+  } else if (session.fills) {
+    key = `ses${session.fills}${upnl.toFixed(2)}${orders.length}`;
+    html = `<div class="row"><b>Session · ${session.fills} fill${session.fills > 1 ? 's' : ''}</b><span>PnL <b>${sign(upnl)}%</b></span>${orders.length ? `<span>${orders.length} resting</span>` : ''}</div>
+      <div class="row"><span>That was a demo. Your real 2026 is one wallet away</span></div>`;
   } else if (hoverJ >= 0) {
     const L = cols[cols.length - 1].liq[hoverJ];
-    key = `hov${hoverJ}${L.toFixed(2)}`;
-    html = `<div class="row"><b>${priceOf(hoverJ).toFixed(2)}</b><span>${hoverJ < p ? 'Bids' : 'Asks'}</span></div>
+    key = `hov${hoverJ}${L.toFixed(2)}${orders.length}`;
+    html = `<div class="row"><b>${priceOf(hoverJ).toFixed(2)}</b><span>${hoverJ < p ? 'Bids' : 'Asks'}</span>${orders.length ? `<span class="muted">${orders.length} resting</span>` : ''}</div>
       <div class="row"><span>Resting <b>${(L * 2.4).toFixed(2)}M</b></span><span>Last <b>${last}</b></span></div>`;
   } else {
-    key = `idle${last}`;
+    key = `idle${last}${orders.length}`;
     html = `<div class="row"><b>SOL / USD</b><span>Live book</span><span class="muted">demo market</span></div>
-      <div class="row"><span>Last <b>${last}</b></span><span>Spread <b>0.01</b></span></div>`;
+      <div class="row"><span>Last <b>${last}</b></span>${orders.length ? `<span>${orders.length} resting</span>` : '<span>Spread <b>0.01</b></span>'}</div>`;
   }
   if (key !== roKey) { roKey = key; ro.innerHTML = html; }
 }
 
 /* ---------- render ---------- */
 const BK = 14;
-let scroll = 0, last = performance.now();
+let scroll = 0, last = performance.now(), depth = new Float32Array(LV), shake = 0;
 const t0 = performance.now();
 function frame(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   const t = (now - t0) / 1000;
   const { ctx } = st;
   ctx.clearRect(0, 0, W, H);
-  if (!reduced) {
-    stepMarket(dt, false);
-    scroll += dt * COLW / .45;                                         // a new column every 0.45 s
-    while (scroll >= COLW) { scroll -= COLW; cols.push(newCol(cols[cols.length - 1])); if (cols.length > NCOL) cols.shift(); }
-  }
-  center = lerp(center, p, 1 - Math.pow(.25, dt));
+  // input: press & hold → drag the market
+  const inChart = !P.idle() && P.x > CH.l && P.x < CH.r + 40 && P.y > CH.t && P.y < CH.b;
+  ROWH = lerp(ROWH, ROWH_T, 1 - Math.pow(.001, dt));
   const rows = rowsVis(), jTop = Math.ceil(center + rows / 2), jBot = Math.floor(center - rows / 2);
+  hoverJ = inChart ? clamp(jOf(P.y), jBot, jTop) : -1;
+  if (press && !dragging && (performance.now() - press.t > 220 || Math.abs(P.y - press.y) > 8) && hoverJ >= 0) { dragging = true; dragStat = { from: p, moved: 0, swept: 0 }; }
+  if (!reduced) {
+    whaleT -= dt;
+    stepMarket(dt, false);
+    churn(dt);
+    scroll += dt * COLW / COL_DT;
+    while (scroll >= COLW) { scroll -= COLW; cols.push(newCol(cols[cols.length - 1])); if (cols.length > NCOL + 4) cols.shift(); }
+  }
+  center = lerp(center, dragging ? lerp(p, hoverJ, .3) : p, 1 - Math.pow(.2, dt));
+  shake = lerp(shake, (whaleT > 0 || dragging) ? Math.min(2.2, Math.abs(v) / 40) : 0, 1 - Math.pow(.01, dt));
+  const sx = (R() - .5) * shake, sy = (R() - .5) * shake;
+  ctx.save(); ctx.translate(sx, sy);
   const intro = clamp(t / 1.1);
 
-  // hover level
-  const inChart = !P.idle() && P.x > CH.l && P.x < CH.r + 40 && P.y > CH.t && P.y < CH.b;
-  hoverJ = inChart ? clamp(jOf(P.y), jBot, jTop) : -1;
-
-  ctx.save(); ctx.beginPath(); ctx.rect(CH.l, CH.t - 4, CH.r - CH.l + 2, CH.b - CH.t + 8); ctx.clip();   // keep history inside the chart
-  // history: one stroke per (time, level), brightness = resting size
-  const paths = Array.from({ length: BK }, () => new Path2D());
-  const n = cols.length;
+  ctx.save(); ctx.beginPath(); ctx.rect(CH.l, CH.t - 4, CH.r - CH.l + 2, CH.b - CH.t + 8); ctx.clip();
+  // hover band: rows around the cursor light up
+  const band = j => hoverJ < 0 ? 0 : Math.max(0, 1 - Math.abs(j - hoverJ) / 5);
+  // history: liquidity strokes
+  const paths = Array.from({ length: BK }, () => new Path2D()), prints = new Path2D();
+  const n = cols.length, half = COLW * .38;
   for (let i = 0; i < n; i++) {
     const c = cols[i], x = NOW - (n - 1 - i) * COLW - scroll;
     if (x < CH.l - COLW) continue;
     const reveal = clamp(intro * 1.3 - (1 - i / n) * .3);
     if (reveal <= 0) continue;
-    const half = COLW * .38;
     for (let j = jBot; j <= jTop; j++) {
-      const L = c.liq[j] * reveal;
+      const L = Math.min(1, c.liq[j] * reveal + band(j) * c.liq[j] * .6);
       if (L < .07) continue;
       const y = yOf(j), b = Math.min(BK - 1, Math.floor(L * BK));
       paths[b].moveTo(x - half, y); paths[b].lineTo(x + half, y);
     }
+    for (const pr of c.prints) { const y = yOf(pr.j), h = 2 + pr.s * ROWH * 3.2; prints.moveTo(x, y - h / 2); prints.lineTo(x, y + h / 2); }
   }
   ctx.lineCap = 'butt'; ctx.lineWidth = Math.max(1.5, ROWH * .42);
   for (let b = 1; b < BK; b++) { ctx.strokeStyle = `rgba(255,255,255,${(.05 + Math.pow(b / BK, 1.8) * .95).toFixed(3)})`; ctx.stroke(paths[b]); }
-
-  // price path (close per column) → current price
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineJoin = 'miter';
-  ctx.beginPath();
-  for (let i = 0; i < n; i++) {
-    const x = NOW - (n - 1 - i) * COLW - scroll;
-    if (x < CH.l) continue;
-    const y = yOf(i === n - 1 ? p : cols[i].close);
-    ctx.lineTo(x, y);
+  ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.stroke(prints);
+  // orders sliding in (new liquidity)
+  for (let i = adds.length - 1; i >= 0; i--) {
+    const a = adds[i]; a.t += dt; const k = a.t / .45;
+    if (k >= 1) { adds.splice(i, 1); continue; }
+    const e = 1 - Math.pow(1 - k, 3), y = yOf(a.j), x = NOW + 40 * (1 - e);
+    ctx.strokeStyle = `rgba(255,255,255,${(a.a * 2 * (1 - k * .5)).toFixed(3)})`; ctx.lineWidth = Math.max(1.5, ROWH * .42);
+    ctx.beginPath(); ctx.moveTo(x - half, y); ctx.lineTo(x + half, y); ctx.stroke();
   }
-  ctx.lineTo(NOW, yOf(p));
-  ctx.globalAlpha = intro; ctx.stroke(); ctx.globalAlpha = 1;
-  ctx.fillStyle = '#fff'; ctx.fillRect(NOW - 3, yOf(p) - 3, 6, 6);
+  // price path
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.lineJoin = 'miter'; ctx.globalAlpha = intro;
+  ctx.beginPath();
+  for (let i = 0; i < n; i++) { const x = NOW - (n - 1 - i) * COLW - scroll; if (x < CH.l - COLW) continue; ctx.lineTo(x, yOf(i === n - 1 ? p : cols[i].close)); }
+  ctx.lineTo(NOW, yOf(p)); ctx.stroke(); ctx.globalAlpha = 1;
+  const hs = 6 + Math.min(6, Math.abs(v) / 12);                // the head grows with momentum
+  ctx.fillStyle = '#fff'; ctx.fillRect(NOW - hs / 2, yOf(p) - hs / 2, hs, hs);
   ctx.restore();
 
-  // live depth profile (right of NOW): asks white, bids grey
-  const cur = cols[n - 1];
+  // depth profile (flows): asks white, bids grey
+  const cur = cols[cols.length - 1];
   for (let j = jBot; j <= jTop; j++) {
-    const L = cur.liq[j]; if (L < .06) continue;
-    const y = yOf(j), len = L * (CH.r - NOW - 10) * intro;
-    ctx.fillStyle = j >= p ? 'rgba(242,242,242,.55)' : 'rgba(110,110,110,.75)';
+    depth[j] = lerp(depth[j], cur.liq[j], 1 - Math.pow(.002, dt));
+    const L = depth[j]; if (L < .05) continue;
+    const y = yOf(j), len = L * (CH.r - NOW - 10) * intro * (1 + band(j) * .25);
+    ctx.fillStyle = j >= p ? `rgba(242,242,242,${(.5 + band(j) * .4).toFixed(2)})` : `rgba(120,120,120,${(.7 + band(j) * .3).toFixed(2)})`;
     ctx.fillRect(NOW + 8, y - .9, len, 1.8);
   }
-  // axis labels (every 1.00)
+  // axis
   ctx.font = `10px ${MONO}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'left'; ctx.fillStyle = '#4f4f4f';
-  for (let j = Math.ceil(jBot / 10) * 10; j <= jTop; j += 10) ctx.fillText(priceOf(j).toFixed(2), CH.r + 8, yOf(j));
-  // last price tag
-  tag(ctx, CH.r + 4, yOf(p), priceOf(p).toFixed(2), v >= 0 ? '#f2f2f2' : '#5c5c5c', v >= 0 ? '#000' : '#fff');
+  const lstep = ROWH < 4 ? 20 : ROWH > 8 ? 5 : 10;
+  for (let j = Math.ceil(jBot / lstep) * lstep; j <= jTop; j += lstep) ctx.fillText(priceOf(j).toFixed(2), CH.r + 8, yOf(j));
 
-  // particles: filled liquidity flying off (Scatter)
+  // particles (Scatter)
   ctx.lineWidth = 2;
   for (let i = parts.length - 1; i >= 0; i--) {
     const q = parts[i]; q.t += dt;
@@ -239,32 +287,39 @@ function frame(now) {
     const e = 1 - Math.pow(1 - k, 3);
     const x = q.x + q.vx * e * .9, y = q.y + q.vy * e * .9, a = q.va * e;
     const c = Math.cos(a) * q.len / 2, s = Math.sin(a) * q.len / 2;
-    ctx.strokeStyle = `rgba(255,255,255,${((1 - k * k) * (q.big ? 1 : .7)).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(255,255,255,${((1 - k * k) * q.a).toFixed(3)})`;
     ctx.beginPath(); ctx.moveTo(x - c, y - s); ctx.lineTo(x + c, y + s); ctx.stroke();
   }
 
-  // your order (resting) / hover preview
-  const drawOrder = (j, ghost) => {
-    const y = Math.round(yOf(j)) + .5, side = j < p ? 'BID' : 'ASK';
-    ctx.setLineDash([3, 4]); ctx.strokeStyle = `rgba(255,255,255,${ghost ? .35 : .7})`; ctx.lineWidth = 1;
-    ctx.beginPath(); ctx.moveTo(CH.l, y); ctx.lineTo(CH.r, y); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = ghost ? 'rgba(255,255,255,.5)' : '#fff'; ctx.fillRect(NOW + 8, y - 2, 34, 4);
-    tag(ctx, CH.r + 4, y, (ghost ? '' : 'YOUR ') + side + ' ' + priceOf(j).toFixed(2), ghost ? '#2a2a2a' : '#fff', ghost ? '#cfcfcf' : '#000', true);
-  };
-  if (order) drawOrder(order.j, false);
-  if (hoverJ >= 0 && (!order || hoverJ !== order.j)) drawOrder(hoverJ, true);
-  if (position) {
-    const y = Math.round(yOf(position.entry)) + .5;
-    ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(CH.l, y); ctx.lineTo(NOW, y); ctx.stroke();
+  // your orders, open positions, hover preview / drag target
+  const line = (j, alpha, x0 = CH.l, x1 = CH.r) => { const y = Math.round(yOf(j)) + .5; ctx.setLineDash([3, 4]); ctx.strokeStyle = `rgba(255,255,255,${alpha})`; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke(); ctx.setLineDash([]); return y; };
+  for (const o of orders) {
+    const y = line(o.j, .7), pulse = 1 + .25 * Math.sin(t * 6);
+    ctx.fillStyle = '#fff'; ctx.fillRect(NOW + 8, y - 2 * pulse, 34, 4 * pulse);
+    tag(ctx, CH.r + 4, y, `YOUR ${o.j < p ? 'BID' : 'ASK'} ${priceOf(o.j).toFixed(2)}`, '#fff', '#000', true);
   }
+  for (const o of session.open) { const y = Math.round(yOf(o.entry)) + .5; ctx.strokeStyle = 'rgba(255,255,255,.4)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(CH.l, y); ctx.lineTo(NOW, y); ctx.stroke(); }
+  // last price tag
+  tag(ctx, CH.r + 4, yOf(p), priceOf(p).toFixed(2), v >= 0 ? '#f2f2f2' : '#5c5c5c', v >= 0 ? '#000' : '#fff');
+  if (hoverJ >= 0) {
+    if (dragging) {
+      const y = line(hoverJ, .9);
+      ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(NOW, yOf(p)); ctx.lineTo(NOW, y); ctx.stroke();
+      tag(ctx, CH.r + 4, y, `PULL ${priceOf(hoverJ).toFixed(2)}`, '#fff', '#000', true);
+    } else if (!orders.some(o => o.j === hoverJ)) {
+      const y = line(hoverJ, .35);
+      ctx.fillStyle = 'rgba(255,255,255,.5)'; ctx.fillRect(NOW + 8, y - 2, 34, 4);
+      tag(ctx, CH.r + 4, y, `${hoverJ < p ? 'BID' : 'ASK'} ${priceOf(hoverJ).toFixed(2)}`, '#2a2a2a', '#cfcfcf', true);
+    }
+  }
+  ctx.restore();
   readout();
-  ui.art.style.cursor = inChart ? 'crosshair' : 'default';
+  ui.art.style.cursor = dragging ? 'grabbing' : inChart ? 'crosshair' : 'default';
   requestAnimationFrame(frame);
 }
-function tag(ctx, x, y, text, bg, fg, alignRight) {
+function tag(ctx, x, y, text, bg, fg, fit) {
   ctx.font = `10px ${MONO}`;
-  const w = ctx.measureText(text).width + 12;
-  const bx = alignRight ? Math.min(x, W - 8 - w) : x;
+  const w = ctx.measureText(text).width + 12, bx = fit ? Math.min(x, W - 8 - w) : x;
   ctx.fillStyle = bg; ctx.fillRect(bx, y - 9, w, 18);
   ctx.fillStyle = fg; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillText(text, bx + 6, y + .5);
 }
