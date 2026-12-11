@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>05 · Stage — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  /* Concept 05 — Stage.
+     The brief's cover object, built for the web: a matte graphite FT slab, the mark cut
+     through it, lit like the London stage. The house lights come up on load (Count & Build),
+     the slab turns slowly, rods from the FT pattern hang in the dark. Lime = one rod. */
+  .stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; }
+  #gl {
+    position: absolute; top: 0; right: 0; bottom: 0; left: 36%; z-index: 0;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%);
+            mask-image: linear-gradient(90deg, transparent 0, #000 22%);
+  }
+  #gl canvas { display: block; width: 100% !important; height: 100% !important; }
+  .grain { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: .09; mix-blend-mode: screen;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.2 -.35'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+  .hero { position: relative; z-index: 2; flex: 1; display: grid; grid-template-columns: minmax(340px, 560px) 1fr; padding: clamp(16px, 3vh, 40px) var(--pad) 56px; }
+  .display { font-size: clamp(56px, 6.5vw, 106px); }
+  .sub { max-width: 26ch; }
+  .left [data-wallet] { margin-top: clamp(24px, 3.4vh, 40px); }
+  .caption { position: absolute; z-index: 2; right: var(--pad); bottom: 28px; text-align: right; display: flex; flex-direction: column; gap: 4px; }
+  .caption .mono:first-child { color: #d0d0d0; }
+
+  @media (max-width: 900px) {
+    #gl { left: 0; right: 0; top: 30px; bottom: auto; height: 430px; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
+    .hero { grid-template-columns: 1fr; padding-top: 290px; }
+    .display { font-size: 20.5vw; }
+    .caption { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div id="gl" aria-hidden="true"></div>
+  <div class="grain" aria-hidden="true"></div>
+  <header data-topbar style="position:relative;z-index:3"></header>
+  <main class="hero">
+    <div class="left">
+      <h1 class="display"><span class="line">Frontier</span><span class="line">Wrapped</span><span class="line" data-year>2026</span></h1>
+      <p class="sub">Every trade you made on Solana this year, <span class="dim">ranked and replayed.</span></p>
+      <div data-wallet></div>
+    </div>
+  </main>
+  <div class="caption"><span class="mono">Season 1 · in the books</span><span class="mono">Belgrade / Seoul / Singapore / London</span></div>
+</div>
+
+<script src="../assets/three.bundle.js"></script>
+<script src="../shared/kit.js"></script>
+<script>
+(() => {
+'use strict';
+const { THREE, RoomEnvironment } = window.FTThree;
+const { mountTopbar, mountWalletPanel, mountNav, odometer, rng, ease, clamp, reduced, isShot } = window.FTKit;
+
+mountTopbar(document.querySelector('[data-topbar]'));
+mountWalletPanel(document.querySelector('[data-wallet]'), { withHandle: 'collapsed', compactHelper: true });
+mountNav('stage');
+document.fonts.ready.then(() => odometer(document.querySelector('[data-year]'), '2026', { delay: 600 }));
+
+const host = document.getElementById('gl');
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: isShot });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setClearColor(0x000000, 1);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+host.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x000000, 13, 22);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.12;
+
+const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
+camera.position.set(0, 0.2, 15.5);
+
+/* ---- slab with the FT mark cut through (geometry from the official logomark, 80×80 viewBox) ---- */
+const BARS = [[14.958, 8.119, 43.426, 14.08], [5.299, 19.376, 11.26, 53.798], [17.647, 31.997, 41.239, 37.958], [50.984, 31.997, 74.56, 37.958], [43.131, 43.266, 49.092, 71.73]];
+const S = 2.55 / 69.26, CX = 39.93, CY = 39.93;
+const toW = (x, y) => [(x - CX) * S, -(y - CY) * S];
+const W = 4.0, Rr = 0.32;
+const slabShape = new THREE.Shape();
+slabShape.moveTo(-W / 2 + Rr, -W / 2);
+slabShape.lineTo(W / 2 - Rr, -W / 2); slabShape.quadraticCurveTo(W / 2, -W / 2, W / 2, -W / 2 + Rr);
+slabShape.lineTo(W / 2, W / 2 - Rr); slabShape.quadraticCurveTo(W / 2, W / 2, W / 2 - Rr, W / 2);
+slabShape.lineTo(-W / 2 + Rr, W / 2); slabShape.quadraticCurveTo(-W / 2, W / 2, -W / 2, W / 2 - Rr);
+slabShape.lineTo(-W / 2, -W / 2 + Rr); slabShape.quadraticCurveTo(-W / 2, -W / 2, -W / 2 + Rr, -W / 2);
+for (const [x0, y0, x1, y1] of BARS) {
+  const [ax, ay] = toW(x0, y0), [bx, by] = toW(x1, y1);
+  const h = new THREE.Path();
+  h.moveTo(ax, ay); h.lineTo(ax, by); h.lineTo(bx, by); h.lineTo(bx, ay); h.lineTo(ax, ay);
+  slabShape.holes.push(h);
+}
+const slabGeo = new THREE.ExtrudeGeometry(slabShape, { depth: 0.42, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.035, bevelSegments: 4, curveSegments: 10 });
+slabGeo.center();
+const matte = new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.74, metalness: 0.0 });
+const slab = new THREE.Mesh(slabGeo, matte);
+slab.castShadow = true; slab.receiveShadow = true;
+const rig = new THREE.Group();
+rig.add(slab);
+scene.add(rig);
+
+/* back light that shines through the cut mark */
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const glow = new THREE.Mesh(new THREE.PlaneGeometry(6.5, 6.5), new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+glow.position.z = -1.4;
+scene.add(glow);
+
+/* rods: the FT stroke, in 3D (matte graphite, one lime) */
+const R = rng(14);
+const rodGeo = new THREE.CapsuleGeometry(0.045, 2.0, 6, 16);
+const graphite = new THREE.MeshStandardMaterial({ color: 0x3a3a3a, roughness: 0.55, metalness: 0.0 });
+const lime = new THREE.MeshStandardMaterial({ color: 0x9fdc30, roughness: 0.7, metalness: 0.0, emissive: 0xbbff3d, emissiveIntensity: 0.32 });
+lime.toneMapped = false;
+const rods = [];
+const N = 15;
+for (let i = 0; i < N; i++) {
+  const isLime = i === 4;
+  const m = new THREE.Mesh(rodGeo, isLime ? lime : graphite);
+  m.castShadow = true;
+  const a = R() * Math.PI * 2, r = 2.5 + R() * 1.9;
+  const home = new THREE.Vector3(Math.cos(a) * r * 1.05, Math.sin(a) * r * .82, (R() - .35) * 3.2);
+  if (isLime) home.set(1.85, -1.55, 1.9);
+  const rot = new THREE.Euler(R() * Math.PI, R() * Math.PI, R() * Math.PI);
+  if (isLime) rot.set(0.4, 0.3, 0.85);
+  const len = 0.55 + R() * 0.75;
+  m.scale.set(1, isLime ? 0.9 : len, 1);
+  rods.push({ m, home, rot, spin: (R() - .5) * .25, bob: R() * 6.28, delay: .2 + R() * .9 });
+  scene.add(m);
+}
+// two rods run straight through the cut mark (as in the campaign cover render)
+[[2, 0.6, 0.2], [4, -0.5, -0.35]].forEach(([bar, tx, tz]) => {
+  const [x0, y0, x1, y1] = BARS[bar];
+  const [cx, cy] = toW((x0 + x1) / 2, (y0 + y1) / 2);
+  const m = new THREE.Mesh(rodGeo, graphite);
+  m.castShadow = true;
+  m.position.set(cx, cy, 0);
+  m.rotation.set(Math.PI / 2 + tx * .5, tz, 0);
+  m.scale.set(.9, 1.25, .9);
+  rig.add(m);
+});
+
+/* lights — the "house lights come up" moment */
+scene.add(new THREE.AmbientLight(0xffffff, 0.04));
+const key = new THREE.SpotLight(0xffffff, 0, 30, 0.42, 0.9, 1.6);
+key.position.set(-4.5, 7.5, 7);
+key.target.position.set(0, 0, 0);
+key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004;
+scene.add(key, key.target);
+const rim = new THREE.DirectionalLight(0xffffff, 0);
+rim.position.set(5, 3, -4);
+scene.add(rim);
+const fill = new THREE.PointLight(0xffffff, 0, 20, 2);
+fill.position.set(3, -3, 5);
+scene.add(fill);
+
+const mq = matchMedia('(max-width: 900px)');
+function resize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.fov = mq.matches ? 30 : 28;
+  camera.position.z = mq.matches ? 17.5 : (w / h < .9 ? 17.5 : 15.5);
+  camera.updateProjectionMatrix();
+  rig.position.x = 0; glow.position.x = 0;
+}
+new ResizeObserver(resize).observe(host);
+resize();
+
+const ptr = { x: 0, y: 0 };
+addEventListener('pointermove', e => { ptr.x = e.clientX / innerWidth - .5; ptr.y = e.clientY / innerHeight - .5; });
+
+const t0 = performance.now() - ((reduced || isShot) ? 6000 : 0);
+const clock = { last: performance.now() };
+function frame(now) {
+  const t = (now - t0) / 1000;
+  const lights = ease.inOutCubic(clamp((t - .15) / 1.6));
+  key.intensity = 260 * lights;
+  rim.intensity = 2.2 * lights;
+  fill.intensity = 6 * lights;
+  glow.material.opacity = .9 * ease.outCubic(clamp((t - .5) / 1.4));
+  rig.rotation.y = (reduced ? .5 : t * .22) + .5;
+  rig.rotation.x = Math.sin(t * .35) * .06 - .05;
+  for (const r of rods) {
+    const k = ease.outCubic(clamp((t - r.delay) / 2.2));
+    r.m.position.copy(r.home).multiplyScalar(1 + (1 - k) * 2.6);
+    r.m.position.y += Math.sin(t * .5 + r.bob) * .06;
+    r.m.rotation.set(r.rot.x + t * r.spin, r.rot.y + t * r.spin * .6, r.rot.z);
+  }
+  camera.position.x += (ptr.x * .9 - camera.position.x) * .04;
+  camera.position.y += (-ptr.y * .6 + .2 - camera.position.y) * .04;
+  camera.lookAt(0, 0, 0);
+  renderer.render(scene, camera);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

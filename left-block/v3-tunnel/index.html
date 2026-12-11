@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V3 Tunnel — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../../shared/fonts.css">
+<link rel="stylesheet" href="../shared/page.css">
+</head>
+<body>
+<script src="../shared/page.js"></script>
+<script>
+/* V3 — Tunnel (iteration 3: back to the first tunnel, refined).
+   The FT trail pattern as a flight through 2026: strokes stream past on lanes around a rounded square
+   (the FT mark is square-built) and converge on the vanishing point. Every month is a gate — a ring of
+   strokes with the month and its PnL — that you fly through.
+   Move to steer; hold to fast-forward (strokes stretch into trails), release to slow back down.
+   Anti-flicker: every stroke is drawn with its own exact opacity and width (no quantised buckets),
+   widths never drop under 1px, strokes fade in at the far end and out before the near plane.
+   NOTE: PnL values are illustrative placeholders for the concept. */
+(() => {
+'use strict';
+const { mount, pointer, fitCanvas, rng, ease, clamp, lerp, reduced, isShot, MONTHS } = window.FTPage;
+const ui = mount({ key: 'v3-tunnel' });
+const P = pointer(ui.art);
+const PNL = [6.4, -2.1, 11.8, 4.3, -5.6, 3.2, 8.9, 2.7, 14.5, 19.2, 27.4, 9.1];   // illustrative
+
+let W = 0, H = 0;
+const st = fitCanvas(ui.canvas, ({ w, h }) => { W = w; H = h; });
+
+const R = rng(2026);
+const LANES = 84, FAR = 14, NEAR = .3, GATE = 4.2;
+const shape = th => {                                   // between circle and square, like the FT mark's grid
+  const c = Math.cos(th), s = Math.sin(th);
+  const sq = 1 / Math.max(Math.abs(c), Math.abs(s));
+  const r = lerp(1, sq, .5);
+  return [c * r, s * r];
+};
+const lanes = Array.from({ length: LANES }, (_, i) => {
+  const th = (i + (R() - .5) * .35) / LANES * Math.PI * 2;
+  const [ux, uy] = shape(th);
+  const k = 1 + (R() - .5) * .1;
+  const dashes = [];
+  const gap = .6 + R() * .8;
+  for (let z = NEAR + R() * gap; z < FAR + 2; z += gap * (.7 + R() * .6)) dashes.push({ z, len: .2 + R() * .35 });
+  return { ux: ux * k, uy: uy * k, a: R() < .14 ? 1 : .32 + R() * .5, dashes };
+});
+
+let speed = 1.1, pos = 0, vx = 0, vy = 0, twist = 0, init = false;
+const t0 = performance.now();
+let last = t0;
+const MONO = '"SF Mono", "JetBrains Mono", ui-monospace, Menlo, monospace';
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const t = (now - t0) / 1000 + ((reduced || isShot) ? 5 : 0);
+  const { ctx } = st;
+  ctx.clearRect(0, 0, W, H);
+  const intro = ease.outCubic(clamp(t / 1.6));
+
+  const ff = P.down && !P.idle();
+  speed = lerp(speed, reduced ? 0 : ff ? 10 : 1.1, 1 - Math.pow(ff ? .25 : .5, dt));
+  const travel = speed * dt;
+  pos += travel;
+
+  // vanishing point: follows the cursor, drifts gently when idle
+  const cx = W / 2, cy = (H - 190) / 2 + 10;
+  if (!init) { vx = cx; vy = cy; init = true; }
+  const idle = P.idle();
+  const tx = idle ? cx + Math.sin(t * .23) * W * .07 : clamp(P.x, W * .22, W * .78);
+  const ty = idle ? cy + Math.sin(t * .31) * 24 : clamp(P.y, H * .18, H * .6);
+  vx = lerp(vx, tx, 1 - Math.pow(.1, dt)); vy = lerp(vy, ty, 1 - Math.pow(.1, dt));
+  twist = lerp(twist, idle ? Math.sin(t * .2) * .22 : P.nx * .8, 1 - Math.pow(.2, dt));
+  const F = Math.min(W, H - 190) * .2;
+  // near points stay anchored to the block centre, far points follow the vanishing point
+  const project = (ux, uy, z) => {
+    const a = twist / (z + .6), c = Math.cos(a), s = Math.sin(a);
+    const x = ux * c - uy * s, y = ux * s + uy * c;
+    const k = clamp(1 - z / FAR), kk = k * k;
+    return [vx + x * F / z * 1.12 + (cx - vx) * kk, vy + y * F / z + (cy - vy) * kk];
+  };
+
+  ctx.lineCap = 'butt';
+  const stretch = 1 + Math.max(0, speed - 1.1) * .5;
+  for (const L of lanes) {
+    for (const d of L.dashes) {
+      d.z -= travel;
+      if (d.z < NEAR) d.z += FAR + 2;
+      const z0 = d.z, z1 = Math.min(FAR, d.z + d.len * stretch);
+      if (z0 >= FAR) continue;
+      const fade = clamp((FAR - z0) / 4.5) * clamp((z0 - NEAR) / .9) * intro;
+      const alpha = L.a * fade * clamp(1.8 / z0, .18, 1);
+      if (alpha < .01) continue;
+      const [ax, ay] = project(L.ux, L.uy, z0), [bx, by] = project(L.ux, L.uy, z1);
+      ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+      ctx.lineWidth = clamp(2.4 / z0, 1, 3);
+      ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(bx, by); ctx.stroke();
+    }
+  }
+  // month gates: a ring of strokes + month and PnL
+  const first = Math.floor(pos / GATE) + 1;
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  for (let g = first + 3; g >= first; g--) {
+    const z = g * GATE - pos;
+    if (z < NEAR || z > FAR) continue;
+    const fade = clamp((FAR - z) / 5) * clamp((z - NEAR) / 1.1) * intro;
+    if (fade < .01) continue;
+    const n = 56;
+    ctx.strokeStyle = `rgba(255,255,255,${(.55 * fade).toFixed(3)})`;
+    ctx.lineWidth = clamp(2 / z, 1, 2.4);
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const th = (i / n) * Math.PI * 2;
+      const [ax0, ay0] = shape(th - .035), [bx0, by0] = shape(th + .035);
+      const [ax, ay] = project(ax0 * 1.3, ay0 * 1.3, z), [bx, by] = project(bx0 * 1.3, by0 * 1.3, z);
+      ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
+    }
+    ctx.stroke();
+    const m = (((g - 1) % 12) + 12) % 12;
+    const [lx, ly] = project(-1.3 * .74, -1.3 * .74, z);
+    const sc = clamp(1.5 / z, .5, 2.4);
+    ctx.save(); ctx.translate(lx + 6 * sc, ly - 6 * sc); ctx.scale(sc, sc);
+    ctx.font = `12px ${MONO}`; ctx.fillStyle = `rgba(160,160,160,${(.95 * fade).toFixed(3)})`;
+    ctx.fillText(MONTHS[m].toUpperCase(), 0, -16);
+    ctx.font = `16px ${MONO}`; ctx.fillStyle = PNL[m] < 0 ? `rgba(160,160,160,${(.95 * fade).toFixed(3)})` : `rgba(255,255,255,${(.95 * fade).toFixed(3)})`;
+    ctx.fillText(`${PNL[m] < 0 ? '−' : '+'}${Math.abs(PNL[m]).toFixed(1)}%`, 0, 2);
+    ctx.restore();
+  }
+  ui.art.style.cursor = ff ? 'grabbing' : 'crosshair';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

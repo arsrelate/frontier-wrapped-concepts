@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V1 Lattice — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../../shared/fonts.css">
+<link rel="stylesheet" href="../shared/page.css">
+</head>
+<body>
+<script src="../shared/page.js"></script>
+<script>
+/* V1 — Lattice (iteration 3: brand Scatter).
+   Built on the FT Strokes "Scatter" math (winter-tool/scatter-grid.mjs, the brand's own generator):
+   an even grid of square-ended strokes (len : gap = 0.44, width : len = 1 : 5, like the logomark bars);
+   near a focus point strokes are pushed out, turned and thinned — chaos — while the grid further
+   away stays in order. The official logomark is the assembly point at the centre.
+   Motion:  on load the whole block is chaos and collapses into order around the mark (London LED brief:
+            "the grid assembles from chaos; at the assembly point, the logo"); the mark then breathes
+            a ring of chaos around itself.
+   Pointer: the cursor is a second focus — strokes scatter around it and fall back into the grid.
+   Idle:    a faint focus drifts across the grid (also what you see on touch devices).
+   Click:   a pulse of chaos at the click point. */
+(() => {
+'use strict';
+const { mount, pointer, fitCanvas, ease, clamp, lerp, reduced, isShot, FT_BARS } = window.FTPage;
+const ui = mount({ key: 'v1-lattice' });
+const P = pointer(ui.art);
+
+// brand Scatter hash (verbatim from the FT tool)
+const hash = (a, b, seed) => { const h = Math.sin(a * 127.1 + b * 311.7 + (seed - 1) * .173) * 43758.5453; return h - Math.floor(h); };
+const SEED = 7;
+let W = 0, H = 0, G = 34, LEN = 15, WID = 3, BASE = [], M = { x: 0, y: 0, s: 1 };
+const st = fitCanvas(ui.canvas, ({ w, h }) => {
+  W = w; H = h;
+  G = w < 520 ? 28 : 34; LEN = G * .44; WID = Math.max(2, LEN / 5);
+  // "even" grid from the tool: a vertical stroke on each cell's left edge, a horizontal one on its top edge
+  BASE = [];
+  const nx = Math.ceil(w / G) + 2, sx = (w - (nx - 1) * G) / 2, oy = (h % G) / 2;
+  for (let i = 0; i < nx; i++) for (let j = -2; j <= Math.ceil(h / G) + 1; j++) {
+    const x = sx + i * G, y = oy + j * G, id = (i + 1) * 100003 + (j + 5000) * 2;
+    BASE.push([x, y + G / 2, Math.PI / 2, id], [x + G / 2, y, 0, id + 1]);
+  }
+  M = { x: w / 2, y: (h - 190) / 2 + 6, s: Math.min(w, h) * .2 / 69.26 };
+});
+
+const t0 = performance.now();
+let last = t0, cur = { x: 0, y: 0, f: 0 }, pulses = [];
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const t = (now - t0) / 1000 + ((reduced || isShot) ? 9 : 0);
+  const { ctx } = st;
+  ctx.clearRect(0, 0, W, H);
+
+  // sources of chaos: the mark (collapses on load, then breathes), the cursor, click pulses
+  const intro = ease.inOutCubic(clamp((t - .2) / 2.4));
+  const markR = lerp(Math.hypot(W, H) * .8, G * 4.6 + (reduced ? 0 : Math.sin(t * .9) * G * .7), intro);
+  const markF = lerp(1.9, .95, intro);
+  const inside = !P.idle();
+  cur.f = lerp(cur.f, inside ? 1 : 0, 1 - Math.pow(inside ? .02 : .12, dt));
+  if (inside) { cur.x = lerp(cur.x || P.x, P.x, 1 - Math.pow(.0005, dt)); cur.y = lerp(cur.y || P.y, P.y, 1 - Math.pow(.0005, dt)); }
+  for (const c of P.clicks.splice(0)) pulses.push({ x: c.x, y: c.y, t });
+  pulses = pulses.filter(p => t - p.t < 1.6);
+  const src = [{ x: M.x, y: M.y, r: markR, f: markF }];
+  if (cur.f > .01) src.push({ x: cur.x, y: cur.y, r: G * 6.5, f: 1.15 * cur.f });
+  // idle: a faint focus drifts across the grid so the block is never static (touch / no hover)
+  const ghost = (1 - cur.f) * intro * (reduced ? 0 : .75);
+  if (ghost > .01) src.push({ x: W / 2 + Math.sin(t * .23) * W * .38, y: (H - 190) / 2 + Math.sin(t * .31 + 2) * (H - 260) * .42, r: G * 4.2, f: ghost });
+  for (const p of pulses) { const k = (t - p.t) / 1.6; src.push({ x: p.x, y: p.y, r: G * (4 + 9 * ease.outCubic(k)), f: 1.6 * (1 - k) }); }
+
+  ctx.lineCap = 'butt';
+  ctx.lineWidth = WID;
+  const half = LEN / 2;
+  for (const [x, y, angle, id] of BASE) {
+    let qx = x, qy = y, a = angle, emax = 0;
+    const h1 = hash(id, 1, SEED), h2 = hash(id, 2, SEED), h3 = hash(id, 3, SEED);
+    for (const s of src) {
+      const dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy) || 1;
+      const u = Math.max(0, 1 - d / s.r), e = u * u * (3 - 2 * u) * s.f;
+      if (e <= 0) continue;
+      const push = e * G * (.5 + .8 * h1), perp = (h2 - .5) * e * G * .8;
+      qx += dx / d * push - dy / d * perp;
+      qy += dy / d * push + dx / d * perp;
+      a += (h3 - .5) * Math.PI * 1.6 * Math.min(1, e) + Math.sin(t * .8 + h1 * 6) * .15 * e;
+      emax = Math.max(emax, e);
+    }
+    // the tool drops a share of strokes inside the effect; fade them instead of popping
+    const thr = Math.min(.75, emax * .65), keep = clamp((hash(id, 4, SEED) - thr) / .08);
+    if (keep <= 0) continue;
+    // keep the logomark's own space clear
+    const mx = (qx - M.x) / M.s + 39.93, my = (qy - M.y) / M.s + 39.93;
+    if (mx > -2 && mx < 82 && my > 2 && my < 78) continue;
+    const alpha = (.34 + .5 * Math.min(1, emax)) * keep;
+    const c = Math.cos(a) * half, s = Math.sin(a) * half;
+    ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+    ctx.beginPath(); ctx.moveTo(qx - c, qy - s); ctx.lineTo(qx + c, qy + s); ctx.stroke();
+  }
+  // the official logomark at the assembly point
+  const mk = ease.outBack(clamp((t - 1.5) / .7), 1.3);
+  if (mk > 0) {
+    ctx.fillStyle = '#fff';
+    const s = M.s * mk;
+    for (const [x0, y0, x1, y1] of FT_BARS) ctx.fillRect(M.x + (x0 - 39.93) * s, M.y + (y0 - 39.93) * s, (x1 - x0) * s, (y1 - y0) * s);
+  }
+  ui.art.style.cursor = 'crosshair';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

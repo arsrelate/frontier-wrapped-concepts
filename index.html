@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frontier Wrapped 2026 — концепции hero</title>
+<link rel="stylesheet" href="shared/base.css">
+<style>
+  body { background: #000; }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 var(--pad) 120px; }
+  .intro { display: grid; grid-template-columns: 1.2fr 1fr; gap: 64px; padding: 56px 0 72px; border-bottom: 1px solid var(--line); }
+  .intro h1 { font-weight: 450; font-size: clamp(44px, 5.6vw, 88px); letter-spacing: -.045em; line-height: .92; }
+  .intro h1 span { color: var(--grey); }
+  .intro p { color: #bdbdbd; font-size: 16px; line-height: 1.5; margin-top: 18px; max-width: 52ch; }
+  .facts { display: grid; gap: 18px; align-content: start; }
+  .facts div { border-top: 1px solid var(--line); padding-top: 12px; }
+  .facts b { display: block; font-weight: 450; font-size: 15px; margin-bottom: 4px; }
+  .facts p { margin: 0; font-size: 14px; color: var(--grey); }
+  .concept { display: grid; grid-template-columns: minmax(0, 1fr) 200px; gap: 28px; padding: 64px 0; border-bottom: 1px solid var(--line); }
+  .concept .head { grid-column: 1 / -1; display: grid; grid-template-columns: 90px minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-bottom: 8px; }
+  .concept .num { font-family: var(--mono); font-size: 13px; color: var(--grey); padding-top: 10px; }
+  .concept h2 { font-weight: 450; font-size: clamp(32px, 3.4vw, 52px); letter-spacing: -.035em; line-height: .95; }
+  .concept h2 small { display: block; font-size: 15px; letter-spacing: 0; color: var(--grey); margin-top: 10px; font-weight: 400; line-height: 1.4; }
+  .concept dl { display: grid; grid-template-columns: 110px 1fr; gap: 10px 16px; font-size: 14px; line-height: 1.45; }
+  .concept dt { font-family: var(--mono); font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--grey-2); padding-top: 2px; }
+  .concept dd { color: #cfcfcf; }
+  .concept dd .l { color: #000; background: var(--lime); padding: 0 4px; }
+  .shot { display: block; border: 1px solid var(--line); overflow: hidden; position: relative; }
+  .shot img { display: block; width: 100%; height: auto; }
+  .shot .open { position: absolute; right: 12px; bottom: 12px; background: #fff; color: #000; font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; padding: 8px 12px; }
+  .mshot { border: 1px solid var(--line); align-self: start; }
+  .mshot img { display: block; width: 100%; }
+  .notes { padding: 64px 0 0; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+  .notes h3 { font-weight: 450; font-size: 28px; letter-spacing: -.03em; margin-bottom: 16px; }
+  .notes li { color: #bdbdbd; font-size: 14px; line-height: 1.5; margin: 0 0 10px 18px; }
+  @media (max-width: 900px) {
+    .intro, .notes { grid-template-columns: 1fr; gap: 32px; }
+    .concept { grid-template-columns: 1fr; }
+    .concept .head { grid-template-columns: 1fr; }
+    .mshot { max-width: 240px; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar"><img class="lockup" src="assets/ft-lockup-white.svg" alt="Frontier Traders"><span class="tag">Wrapped 2026 · hero concepts · v1</span></header>
+<a href="left-block/index.html" style="display:flex;justify-content:space-between;align-items:center;margin:0 var(--pad);padding:18px 22px;border:1px solid #2a2a2a;background:#0b0b0b;color:#fff;text-decoration:none">
+  <span style="font-size:17px">Новое: графика для левого блока выбранного макета (итерация 3)</span>
+  <span class="mono" style="color:#fff">Открыть →</span>
+</a>
+<div class="wrap">
+  <section class="intro">
+    <div>
+      <h1>Frontier Wrapped 2026 <span>/wrapped — 6 концепций первого экрана</span></h1>
+      <p>Каждая концепция — живой HTML с моушеном (Count &amp; Build из брифа §10), десктоп + мобайл, с рабочей формой кошелька (валидация Solana-адреса, несколько кошельков, CTA активируется только с валидным адресом). Копирайт — из брифа §6–7, факты сезона — только «on record».</p>
+      <p>Общий знаменатель: чёрный + глубокий серый, белый ABC Schengen A (upright), моно-лейблы, матовые панели с тонким серым штрихом, официальный локап. Лайм <b>ровно один раз на экран</b> и всегда на маленьком смысловом элементе — не на заливке.</p>
+    </div>
+    <div class="facts">
+      <div><b>Графический язык взят из бренда, а не придуман</b><p>Штрих = элемент знака FT. «Из хаоса в порядок», trail-паттерн «All roads lead here», радиальные поля, 3D-плита со стержнями, наклейки-штрихи на фото — всё из лондонских материалов, X-баннеров, Wrapped-обложки в маркетинговом файле и hero сайта.</p></div>
+      <div><b>Spotify-логика</b><p>Один большой тезис, один жест, «твой год» как объект: решётка-график, поток площадок, плеер года, колода карточек.</p></div>
+      <div><b>Лайм и 2026</b><p>Бриф просит лаймовый «2026». С учётом «лайм только точечно» везде перенёс акцент на функциональную деталь (пик, каретку, плейхед, сегмент сторис, стержень, статус-точку). Любую концепцию можно вернуть к лаймовому 2026 одной строкой.</p></div>
+    </div>
+  </section>
+
+  <article class="concept">
+    <div class="head"><span class="num">01</span><h2>Сборка<small>Штрихи-сделки падают хаосом и защёлкиваются в фирменную решётку. Её силуэт — кривая торгового года, пик отмечен лаймом.</small></h2>
+      <dl><dt>Источник</dt><dd>London: Merch Desk / Car Wall — «order from chaos», сетка из штрихов</dd><dt>Моушен</dt><dd>~400 штрихов падают и встают на места (fast-out/slow-in, overshoot), счётчик «Trades settling», 2026 крутится одометром</dd><dt>Лайм</dt><dd><span class="l">пиковый штрих</span> + моно-метка «Your peak»</dd><dt>Сильная сторона</dt><dd>Huge type «across the width» строго по брифу; идея бренда (движение к вершине) = смысл продукта</dd></dl></div>
+    <a class="shot" href="01-assembly/index.html"><img src="board/01-assembly-d.jpg" alt="Concept 01 desktop"><span class="open">Открыть живую →</span></a>
+    <div class="mshot"><img src="board/01-assembly-m.jpg" alt="Concept 01 mobile"></div>
+  </article>
+
+  <article class="concept">
+    <div class="head"><span class="num">02</span><h2>All roads lead here<small>Потоки штрихов от FOMO, pump.fun, Axiom, Jupiter, Photon… сходятся в одну точку — поле кошелька. Один кошелёк, все площадки.</small></h2>
+      <dl><dt>Источник</dt><dd>Trail Pattern (Tension Graphic, Car Wall «All roads lead here»)</dd><dt>Моушен</dt><dd>Потоки прорастают по очереди, ярлыки площадок «выпрыгивают», счётчик Venues 00→10, штрихи непрерывно текут к полю</dd><dt>Лайм</dt><dd><span class="l">каретка в поле адреса</span> — куда всё приходит</dd><dt>Сильная сторона</dt><dd>Лучше всех объясняет продукт (агрегация по всей Solana) и ведёт взгляд прямо в CTA</dd></dl></div>
+    <a class="shot" href="02-trails/index.html"><img src="board/02-trails-d.jpg" alt="Concept 02 desktop"><span class="open">Открыть живую →</span></a>
+    <div class="mshot"><img src="board/02-trails-m.jpg" alt="Concept 02 mobile"></div>
+  </article>
+
+  <article class="concept">
+    <div class="head"><span class="num">03</span><h2>Replay<small>«Played back» буквально: год как аудиоволна из 365 штрихов (день = штрих), плейхед пробегает Jan→Dec, реальные события сезона приколоты к ленте. Наведение — скраб.</small></h2>
+      <dl><dt>Источник</dt><dd>Live PnL / leaderboard UI, моно-лейблы, ритм штрихов</dd><dt>Моушен</dt><dd>Плейхед 3.8 с, столбики «вырастают» при проходе, таймкод-счётчик дней, маркеры с overshoot; интерактивный скраб мышью</dd><dt>Лайм</dt><dd><span class="l">плейхед</span></dd><dt>Сильная сторона</dt><dd>Самая «Wrapped/Spotify» по ощущению; связывает личный год с историей сезона</dd></dl></div>
+    <a class="shot" href="03-replay/index.html"><img src="board/03-replay-d.jpg" alt="Concept 03 desktop"><span class="open">Открыть живую →</span></a>
+    <div class="mshot"><img src="board/03-replay-m.jpg" alt="Concept 03 mobile"></div>
+  </article>
+
+  <article class="concept">
+    <div class="head"><span class="num">04</span><h2>Unwrap<small>Карточки уже «розданы»: P2, P4, P5, P8, P9, P11 веером, значения запечатаны штрихами. Колода листается как сторис. Добавь кошелёк — распакуй.</small></h2>
+      <dl><dt>Источник</dt><dd>Шаблоны P1–P12 из Wrapped-страницы, сегменты сторис (бриф §7 Screen 3)</dd><dt>Моушен</dt><dd>Карта улетает каждые 3 с, следующая собирается (линия рисуется, строки стекаются), «печати» мерцают</dd><dt>Лайм</dt><dd><span class="l">активный сегмент сторис</span></dd><dt>Сильная сторона</dt><dd>Показывает результат до ввода — сильнее мотивирует; без выдуманных цифр (бриф запрещает примеры)</dd></dl></div>
+    <a class="shot" href="04-unwrap/index.html"><img src="board/04-unwrap-d.jpg" alt="Concept 04 desktop"><span class="open">Открыть живую →</span></a>
+    <div class="mshot"><img src="board/04-unwrap-m.jpg" alt="Concept 04 mobile"></div>
+  </article>
+
+  <article class="concept">
+    <div class="head"><span class="num">05</span><h2>Stage<small>Матовая графитовая плита с прорезанным знаком FT (геометрия из официального логомарка), контровой свет сквозь прорези, стержни в темноте. «Свет в зале» загорается при загрузке.</small></h2>
+      <dl><dt>Источник</dt><dd>Wrapped-обложка (3D FT-плита + стержни), «matte 3D hero object» из брифа §10</dd><dt>Моушен</dt><dd>Three.js: свет нарастает, стержни слетаются, плита медленно вращается по Y, параллакс от курсора, зерно</dd><dt>Лайм</dt><dd><span class="l">один стержень</span> среди графитовых</dd><dt>Сильная сторона</dt><dd>Самая премиальная; без металла и стекла — матовая, как требует бриф</dd></dl></div>
+    <a class="shot" href="05-stage/index.html"><img src="board/05-stage-d.jpg" alt="Concept 05 desktop"><span class="open">Открыть живую →</span></a>
+    <div class="mshot"><img src="board/05-stage-m.jpg" alt="Concept 05 mobile"></div>
+  </article>
+
+  <article class="concept">
+    <div class="head"><span class="num">06</span><h2>Arena<small>Tradertainment: сам зал — герой. Crushed-black фото с зерном, поверх — наклеенные штрихи (как Porsche на главной), внизу бегущая строка сезона.</small></h2>
+      <dl><dt>Источник</dt><dd>Hero сайта (штрихи на авто), «Most replayed moment» из карусели, фото-грейд из брифа §9</dd><dt>Моушен</dt><dd>Штрихи слетаются и «прилипают», тикер сезона, 2026 одометром</dd><dt>Лайм</dt><dd><span class="l">точка «Now playing»</span> (как точка у Season 1 в шапке сайта)</dd><dt>Сильная сторона</dt><dd>Эмоция и люди; самая «социальная» для X. Фото — плейсхолдер из Figma, права TBC</dd></dl></div>
+    <a class="shot" href="06-arena/index.html"><img src="board/06-arena-d.jpg" alt="Concept 06 desktop"><span class="open">Открыть живую →</span></a>
+    <div class="mshot"><img src="board/06-arena-m.jpg" alt="Concept 06 mobile"></div>
+  </article>
+
+  <section class="notes">
+    <div>
+      <h3>Что заметил в материалах</h3>
+      <ul>
+        <li>Дата финала расходится: бриф — «London · 14 Nov 2026», сайт — «Breakpoint London, Nov 15». В Replay стоит 14 Nov — нужно подтвердить.</li>
+        <li>Season 1 на баннере — «Sept 21 – Nov 7»; использовал как диапазон сезона на ленте Replay.</li>
+        <li>Вайрфрейм и твои варианты содержат поле X handle — в брифе §7 его нет. Оставил как свёрнутую опцию «+ Add your X handle», чтобы не утяжелять hero.</li>
+        <li>Названия площадок (FOMO, pump.fun, Axiom, Jupiter…) — только текстом, без логотипов (бриф: права TBC).</li>
+        <li>Фото в Arena низкого разрешения (842px из Figma) — для продакшена нужен исходник из upload.perp.so/london-final-photos.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Как это развивается дальше</h3>
+      <ul>
+        <li>Каждая идея продолжается в Screen 2 (Generating) и в карточках: решётка 01 «досыпается» по реальному счётчику сделок; потоки 02 загораются по мере сканирования площадок; плейхед 03 = прогресс-бар; колода 04 = экран результатов.</li>
+        <li>Лучшие комбинации: 02 + 04 (потоки ведут в форму → карточки распаковываются) или 03 как сквозная система с 05 на обложке.</li>
+        <li>Все анимации уважают prefers-reduced-motion; мобайл — первичный.</li>
+      </ul>
+    </div>
+  </section>
+</div>
+</body>
+</html>

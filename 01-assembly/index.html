@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>01 · Assembly — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  /* Concept 01 — Assembly / "Chaos → order".
+     Every stroke is a trade. They fall as noise, then lock into the FT stroke lattice;
+     the lattice's skyline is the shape of a trading year, and the single lime stroke
+     marks the peak. Brand idea from the London brief: order from chaos, convergence,
+     movement to the summit. */
+  .stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; }
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+  .hero { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; padding: 8px var(--pad) 0; }
+  h1 { font-weight: 450; letter-spacing: -.05em; line-height: .86; }
+  h1 .l1 { display: block; white-space: nowrap; margin-left: -.04em; }
+  .row2 { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); column-gap: clamp(32px, 4vw, 72px); }
+  .left { display: flex; flex-direction: column; min-width: 0; }
+  .year { font-size: var(--h1size, 120px); font-weight: 450; letter-spacing: -.05em; line-height: .86; margin-left: -.04em; }
+  .sub { max-width: 26ch; }
+  .visual { position: relative; flex: 1; min-height: 240px; margin: 28px 0 0; }
+  .axis { position: absolute; left: 0; right: 0; bottom: 18px; display: flex; justify-content: space-between; pointer-events: none; }
+  .axis span { color: #4a4a4a; }
+  .peak-label {
+    position: absolute; transform: translate(-50%, -100%) scale(.6); opacity: 0; transform-origin: 50% 100%;
+    display: flex; flex-direction: column; align-items: center; gap: 6px; white-space: nowrap; pointer-events: none;
+    transition: opacity .35s var(--ease-out), transform .6s var(--ease-back);
+  }
+  .peak-label.show { opacity: 1; transform: translate(-50%, -100%) scale(1); }
+  .peak-label .mono { color: #cfcfcf; }
+  .peak-label .stem { width: 1px; height: 18px; background: #4a4a4a; }
+  .right { padding-top: calc(var(--h1size, 120px) * .2); padding-bottom: 48px; }
+  .count { position: absolute; left: 0; top: 0; display: flex; gap: 10px; align-items: baseline; }
+  .count b { font-family: var(--mono); font-weight: 400; font-size: 12px; color: #d8d8d8; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 900px) {
+    h1 .l1 { white-space: normal !important; font-size: 20.5vw !important; line-height: .88; }
+    .year { font-size: 20.5vw; line-height: .88; }
+    .row2 { grid-template-columns: 1fr; }
+    .visual { flex: none; height: 230px; margin: 22px calc(var(--pad) * -1) 22px; }
+    .axis { left: var(--pad); right: var(--pad); bottom: 10px; }
+    .count { left: var(--pad); }
+    .right { padding-top: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <header data-topbar></header>
+  <main class="hero">
+    <h1 aria-label="Frontier Wrapped 2026"><span class="l1" data-fit>Frontier Wrapped</span></h1>
+    <div class="row2">
+      <div class="left">
+        <div class="year" data-year>2026</div>
+        <p class="sub">Your best trades across Solana, <span class="dim">played back.</span></p>
+        <div class="visual" data-visual>
+          <div class="count mono"><span>Trades settling</span><b data-count>0000</b></div>
+          <div class="axis mono"><span>Jan</span><span>Feb</span><span>Mar</span><span>Apr</span><span>May</span><span>Jun</span><span>Jul</span><span>Aug</span><span>Sep</span><span>Oct</span><span>Nov</span><span>Dec</span></div>
+          <div class="peak-label" data-peak><span class="mono">Your peak</span><span class="stem"></span></div>
+        </div>
+      </div>
+      <div class="right" data-wallet></div>
+    </div>
+  </main>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+(() => {
+'use strict';
+const { mountTopbar, mountWalletPanel, mountNav, odometer, fitText, fitCanvas, rng, ease, clamp, lerp, reduced, isShot } = window.FTKit;
+
+mountTopbar(document.querySelector('[data-topbar]'));
+mountWalletPanel(document.querySelector('[data-wallet]'), { withHandle: 'collapsed' });
+mountNav('assembly');
+
+const fitEl = document.querySelector('[data-fit]');
+const root = document.documentElement;
+const mq = matchMedia('(max-width: 900px)');
+fitText(fitEl, { min: 44, max: 240 });
+new ResizeObserver(() => root.style.setProperty('--h1size', getComputedStyle(fitEl).fontSize)).observe(fitEl);
+document.fonts.ready.then(() => odometer(document.querySelector('[data-year]'), '2026', { delay: 300, duration: 1700 }));
+
+/* ---------- Lattice ---------- */
+const canvas = document.getElementById('fx');
+const stageEl = document.querySelector('.stage');
+const visual = document.querySelector('[data-visual]');
+const peakEl = document.querySelector('[data-peak]');
+const countEl = document.querySelector('[data-count]');
+const LIME = '#bbff3d';
+
+let slots = [], chaos = [], peak = null, cell = 22, sw = 2, t0 = 0, total = 0, region = null;
+
+// A trading year: drift up with drawdowns, global high near the end, small pullback after.
+function curve(x, R) {
+  const trend = .08 + .78 * Math.pow(x, 1.45);
+  const swing = .055 * Math.sin(x * 13.5 + .6) + .035 * Math.sin(x * 29 + 2.1) + .02 * Math.sin(x * 61);
+  const dd = -.12 * Math.exp(-Math.pow((x - .38) / .06, 2)) - .1 * Math.exp(-Math.pow((x - .7) / .045, 2));
+  const tail = x > .9 ? -.9 * Math.pow(x - .9, 1.6) : 0;
+  return clamp(trend + swing + dd + tail + (R() - .5) * .03, .04, 1);
+}
+
+function build({ w, h }) {
+  const sr = stageEl.getBoundingClientRect(), vr = visual.getBoundingClientRect();
+  const mobile = mq.matches;
+  cell = mobile ? 17 : (w > 1700 ? 26 : 22);
+  sw = mobile ? 1.6 : 2;
+  region = { x: vr.left - sr.left, y: vr.top - sr.top + 26, w: vr.width, h: vr.height - 26 - (mobile ? 30 : 40) };
+  const cols = Math.floor(region.w / cell), rows = Math.max(3, Math.floor(region.h / cell));
+  const ox = region.x + (region.w - cols * cell) / 2, base = region.y + region.h;
+  const R = rng(2026);
+  const heights = [];
+  for (let c = 0; c < cols; c++) heights.push(Math.max(1, Math.round(curve(c / (cols - 1), R) * rows)));
+  let pc = 0; heights.forEach((v, i) => { if (v >= heights[pc]) pc = i; });
+  heights[pc] = Math.min(rows, heights[pc] + 1);
+  slots = []; chaos = [];
+  const len = cell * .62;
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < heights[c]; r++) {
+      const top = r === heights[c] - 1;
+      const shade = .22 + .62 * (r / rows) + (top ? .18 : 0);
+      const delay = .1 + (r / rows) * 1.75 + (c / cols) * .35 + R() * .45;
+      const mk = (tx, ty, ta) => ({
+        tx, ty, ta, len, shade: Math.min(1, shade),
+        x0: tx + (R() - .5) * cell * 9, y0: -40 - R() * h * .35, a0: R() * Math.PI * 2,
+        delay, dur: .95 + R() * .55,
+      });
+      slots.push(mk(ox + c * cell + cell / 2, base - (r + 1) * cell, 0));           // horizontal dash (top edge)
+      slots.push(mk(ox + c * cell, base - r * cell - cell / 2, Math.PI / 2));        // vertical dash (left edge)
+    }
+    // chaos band above the skyline: strokes still in the air (kept clear around the peak)
+    const n = Math.abs(c - pc) <= 1 ? 0 : 1 + Math.floor(R() * 3);
+    for (let k = 0; k < n; k++) chaos.push({
+      tx: ox + c * cell + R() * cell, ty: base - heights[c] * cell - cell * (.6 + R() * 1.9), ta: R() * Math.PI,
+      len: len * (.7 + R() * .4), shade: .18 + R() * .25, wob: R() * 6.28, delay: 1.2 + R() * 1.6,
+    });
+  }
+  // the peak: top horizontal dash of the highest column lands last, in lime
+  const pi = slots.findIndex(s => s.ta === 0 && Math.abs(s.tx - (ox + pc * cell + cell / 2)) < 1 && Math.abs(s.ty - (base - heights[pc] * cell)) < 1);
+  peak = slots.splice(pi, 1)[0];
+  peak.delay = 2.75; peak.dur = 1.1; peak.x0 = peak.tx; peak.y0 = -60;
+  total = slots.length + 1;
+  const lw = peakEl.offsetWidth || 80;
+  peakEl.style.left = Math.min(peak.tx - (vr.left - sr.left), vr.width - lw / 2 - (mobile ? 12 : 0)) + 'px';
+  peakEl.style.top = (peak.ty - (vr.top - sr.top) - cell * .9) + 'px';
+}
+
+t0 = performance.now();
+const st = fitCanvas(canvas, s => { build(s); if (reduced || isShot) t0 = performance.now() - 9e3; });
+const BUCKETS = 8;
+
+function frame(now) {
+  const { ctx, w, h } = st;
+  const t = (now - t0) / 1000;
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = 'butt';
+  const paths = Array.from({ length: BUCKETS }, () => new Path2D());
+  let landed = 0;
+  const put = (p, x, y, a, len) => {
+    const c = Math.cos(a) * len / 2, s = Math.sin(a) * len / 2;
+    p.moveTo(x - c, y - s); p.lineTo(x + c, y + s);
+  };
+  for (const s of slots) {
+    const k = clamp((t - s.delay) / s.dur);
+    if (k <= 0) continue;
+    if (k >= 1) landed++;
+    const pk = ease.outCubic(k), ak = ease.outBack(clamp(k * 1.08), 1.6);
+    const x = lerp(s.x0, s.tx, pk), y = lerp(s.y0, s.ty, pk);
+    const a = lerp(s.a0, s.ta + Math.round((s.a0 - s.ta) / Math.PI) * Math.PI, ak);
+    const fade = k < 1 ? .45 + .55 * k : 1;
+    const b = Math.min(BUCKETS - 1, Math.floor(s.shade * fade * BUCKETS));
+    put(paths[b], x, y, a, s.len);
+  }
+  // chaos band (idle wobble)
+  const cp = new Path2D();
+  for (const c of chaos) {
+    const k = clamp((t - c.delay) / 1.2);
+    if (k <= 0) continue;
+    const wob = Math.sin(t * .6 + c.wob) * .35;
+    const drift = Math.sin(t * .4 + c.wob * 2) * 2;
+    put(cp, c.tx + drift, c.ty - (1 - ease.outCubic(k)) * 40, c.ta + wob, c.len);
+  }
+  ctx.lineWidth = sw;
+  for (let b = 0; b < BUCKETS; b++) { ctx.strokeStyle = `rgba(255,255,255,${(.12 + b / BUCKETS * .88).toFixed(3)})`; ctx.stroke(paths[b]); }
+  ctx.strokeStyle = 'rgba(255,255,255,.22)'; ctx.stroke(cp);
+  // peak stroke
+  if (peak) {
+    const k = clamp((t - peak.delay) / peak.dur);
+    if (k > 0) {
+      const y = lerp(peak.y0, peak.ty, ease.outBack(k, 1.1));
+      ctx.strokeStyle = LIME; ctx.lineWidth = sw + .6;
+      const p = new Path2D(); put(p, peak.tx, y, peak.ta, peak.len * 1.2); ctx.stroke(p);
+      if (k >= 1) { landed++; peakEl.classList.add('show'); }
+    }
+  }
+  countEl.textContent = String(landed).padStart(4, '0');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

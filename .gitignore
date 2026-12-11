@@ -1,0 +1,19 @@
+# working files — not part of the published concepts
+tools/
+ref/
+shots/
+assets/raw/
+assets/fonts/
+assets/arena.png
+assets/raw-contact.png
+assets/ft-lockup.svg
+assets/ft-lockup.path.txt
+assets/ft-logomark.svg
+assets/partner-*.svg
+.DS_Store
+.env*
+left-block/_archive/
+left-block/board.html
+left-block/board/
+.vercel
+.playwright-mcp/

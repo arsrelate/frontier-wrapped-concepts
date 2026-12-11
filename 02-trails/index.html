@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>02 · All roads — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  /* Concept 02 — All roads lead here.
+     The FT trail pattern (Car Wall / Tension Graphic) re-cast as data flow: every venue
+     a trader touched sends a stream of strokes; all streams converge on one point —
+     the wallet field. Lime = the caret where everything arrives. */
+  .stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; }
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
+  .labels { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  .labels .app {
+    position: absolute; white-space: nowrap; color: #7a7a7a;
+    opacity: 0; transform: translateY(6px) scale(.85); transform-origin: 0 50%;
+    transition: opacity .3s var(--ease-out), transform .55s var(--ease-back);
+  }
+  .labels .app.on { opacity: 1; transform: none; }
+  .labels .app::before { content: ''; display: inline-block; width: 5px; height: 5px; background: #7a7a7a; margin-right: 8px; vertical-align: 1px; }
+  .hero {
+    position: relative; z-index: 2; flex: 1;
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); column-gap: clamp(40px, 7vw, 140px);
+    align-items: start; padding: clamp(24px, 4vh, 56px) var(--pad) 64px;
+  }
+  .display { font-size: clamp(64px, 9.4vw, 150px); }
+  .sub { max-width: 24ch; }
+  .meta { margin-top: 26px; display: flex; gap: 18px; align-items: baseline; }
+  .meta b { font-family: var(--mono); font-weight: 400; color: #e6e6e6; font-size: 12px; letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+  .right { position: relative; padding-top: clamp(0px, 3vh, 40px); }
+  .arrive { position: absolute; right: calc(100% + 28px); white-space: nowrap; color: #8a8a8a; transform: translateY(-100%); margin-top: -26px; opacity: 0; transition: opacity .6s .2s; }
+  .arrive.on { opacity: 1; }
+  /* the one lime element: the caret where every stream lands */
+  .caret { position: absolute; left: -1px; top: 12px; bottom: 12px; width: 2px; background: var(--lime); animation: blink 1.1s steps(1) infinite; }
+  .field:focus-within .caret { animation: none; opacity: 0; }
+  @keyframes blink { 50% { opacity: 0; } }
+  html.shot .caret { animation: none; }
+  .visual { display: none; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; padding-top: 12px; }
+    .display { font-size: 20.5vw; }
+    .visual { display: block; height: 210px; }
+    .arrive { right: auto; left: 0; top: -22px !important; transform: none; margin-top: 0; }
+    .right { padding-top: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div class="labels" data-labels aria-hidden="true"></div>
+  <header data-topbar></header>
+  <main class="hero">
+    <div class="left">
+      <h1 class="display"><span class="line">Frontier</span><span class="line">Wrapped</span><span class="line" data-year>2026</span></h1>
+      <p class="sub">Every app you traded on this year, <span class="dim">played back in one place.</span></p>
+      <div class="meta mono"><span>Venues read</span><b data-count>00</b><span style="color:#4a4a4a">/</span><span>One wallet field</span></div>
+      <div class="visual" data-visual></div>
+    </div>
+    <div class="right">
+      <span class="arrive mono" data-arrive>All roads lead here</span>
+      <div data-wallet></div>
+    </div>
+  </main>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+(() => {
+'use strict';
+const { mountTopbar, mountWalletPanel, mountNav, odometer, fitCanvas, rng, ease, clamp, lerp, reduced, isShot } = window.FTKit;
+
+mountTopbar(document.querySelector('[data-topbar]'));
+const { field, input } = mountWalletPanel(document.querySelector('[data-wallet]'), { withHandle: 'collapsed', caret: true });
+mountNav('trails');
+document.fonts.ready.then(() => odometer(document.querySelector('[data-year]'), '2026', { delay: 200 }));
+
+const APPS = ['FOMO', 'pump.fun', 'Axiom', 'Jupiter', 'Photon', 'BullX', 'GMGN', 'Raydium', 'Meteora', 'Frontier'];
+const canvas = document.getElementById('fx');
+const stageEl = document.querySelector('.stage');
+const labelsEl = document.querySelector('[data-labels]');
+const arrive = document.querySelector('[data-arrive]');
+const countEl = document.querySelector('[data-count]');
+const mq = matchMedia('(max-width: 900px)');
+
+let lanes = [], P = { x: 0, y: 0 }, T = null, t0 = performance.now();
+const leftEl = document.querySelector('.hero .left');
+const metaEl = document.querySelector('.meta');
+if (reduced || isShot) t0 -= 9e3;
+
+const bez = (a, b, c, d, t) => {
+  const u = 1 - t;
+  return { x: u*u*u*a.x + 3*u*u*t*b.x + 3*u*t*t*c.x + t*t*t*d.x, y: u*u*u*a.y + 3*u*u*t*b.y + 3*u*t*t*c.y + t*t*t*d.y };
+};
+
+function build({ w, h }) {
+  const sr = stageEl.getBoundingClientRect();
+  const fr = field.getBoundingClientRect();
+  const mobile = mq.matches;
+  const R = rng(7);
+  lanes = [];
+  labelsEl.innerHTML = '';
+  const N = mobile ? 34 : 64;
+  const lr = leftEl.getBoundingClientRect(), mr = metaEl.getBoundingClientRect();
+  T = { x0: lr.left - sr.left, x1: lr.left - sr.left + Math.min(lr.width, 640), y0: 0, y1: mr.bottom - sr.top + 16 };
+  const vb = document.querySelector('[data-visual]').getBoundingClientRect();
+  if (!mobile) {
+    P = { x: fr.left - sr.left - 23, y: fr.top - sr.top + fr.height / 2 };
+    arrive.style.top = (fr.top - field.closest('.right').getBoundingClientRect().top + fr.height / 2) + 'px';
+  } else {
+    P = { x: fr.left - sr.left + fr.width * .5, y: fr.top - sr.top - 40 };
+  }
+  for (let i = 0; i < N; i++) {
+    const k = i / (N - 1);
+    let O, c1, c2;
+    if (!mobile) {
+      // origins sweep from the left edge (lower half) round the bottom-left corner along the bottom edge
+      const perim = k * 1.0;
+      if (perim < .3) { const v = perim / .3; O = { x: -10, y: lerp(Math.max(h * .62, T.y1 + 40), h + 10, v) }; }
+      else { const v = (perim - .3) / .7; O = { x: lerp(0, P.x * .98, v), y: h + 10 }; }
+      c1 = { x: lerp(O.x, P.x, .25) + (R() - .5) * 60, y: lerp(O.y, P.y, .05) - R() * 60 };
+      c2 = { x: P.x - lerp(320, 140, R()), y: P.y + (R() - .5) * 26 };
+    } else {
+      const side = i % 2 ? 1 : -1, v = Math.floor(i / 2) / (N / 2);
+      const top = vb.top - sr.top - 10;
+      O = { x: side < 0 ? -10 : w + 10, y: lerp(top, P.y - 20, v) };
+      c1 = { x: side < 0 ? w * .25 : w * .75, y: O.y + 10 };
+      c2 = { x: P.x + side * (8 + R() * 24), y: P.y - 120 - R() * 40 };
+    }
+    const pts = [];
+    for (let s = 0; s <= 120; s++) pts.push(bez(O, c1, c2, P, s / 120));
+    const len = pts.reduce((a, p, j) => a + (j ? Math.hypot(p.x - pts[j - 1].x, p.y - pts[j - 1].y) : 0), 0);
+    const bright = R() < .18 ? .9 : .22 + R() * .45;
+    lanes.push({ O, c1, c2, pts, len, bright, w: R() < .2 ? 2 : 1.3, dash: 8 + R() * 14, gap: 10 + R() * 16, speed: 18 + R() * 26, delay: .15 + k * 1.5 + R() * .25, off: R() * 100 });
+  }
+  // label ten lanes with the venues they stand for
+  const step = Math.floor(N / APPS.length);
+  const lastY = { l: -1e9, r: -1e9 };
+  APPS.forEach((name, j) => {
+    const L = lanes[Math.min(N - 1, j * step + (mobile ? 1 : 3))];
+    L.label = name; L.bright = Math.max(L.bright, .55);
+    const el = document.createElement('span');
+    el.className = 'app mono';
+    el.textContent = name;
+    const at = L.pts[mobile ? 14 : 10];
+    let x = at.x + 8, y = at.y - 18;
+    if (!mobile && L.O.y > h) { x = at.x + 6; y = Math.min(h - 26, at.y - 22); }
+    y = clamp(y, mobile ? vb.top - sr.top + 4 : 8, h - 24);
+    if (mobile) { const sd = L.O.x < 0 ? 'l' : 'r'; y = Math.max(y, lastY[sd] + 22); lastY[sd] = y; }
+    el.style.left = clamp(x, 8, w - 90) + 'px';
+    el.style.top = y + 'px';
+    labelsEl.appendChild(el);
+    L.el = el;
+  });
+}
+
+const st = fitCanvas(canvas, build);
+window.addEventListener('load', () => build(st));
+document.fonts.ready.then(() => build(st));
+
+function drawPartial(ctx, L, upto) {
+  const n = Math.max(1, Math.floor(upto * (L.pts.length - 1)));
+  ctx.beginPath();
+  ctx.moveTo(L.pts[0].x, L.pts[0].y);
+  for (let j = 1; j <= n; j++) ctx.lineTo(L.pts[j].x, L.pts[j].y);
+  ctx.stroke();
+}
+
+function frame(now) {
+  const { ctx, w, h } = st;
+  const t = (now - t0) / 1000;
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = 'butt';
+  let lit = 0;
+  for (const L of lanes) {
+    const k = clamp((t - L.delay) / 1.25);
+    if (k <= 0) continue;
+    const grow = ease.outCubic(k);
+    // far section: sparse dashes; near section: dense, almost continuous (perspective of convergence)
+    const flow = (t * L.speed + L.off);
+    ctx.lineWidth = L.w;
+    ctx.strokeStyle = `rgba(255,255,255,${(L.bright * .8).toFixed(3)})`;
+    ctx.setLineDash([L.dash, L.gap]);
+    ctx.lineDashOffset = -flow;
+    drawPartial(ctx, L, Math.min(grow, .72));
+    if (grow > .72) {
+      const start = Math.floor(.72 * (L.pts.length - 1));
+      const n = Math.floor(grow * (L.pts.length - 1));
+      ctx.setLineDash([L.dash * 1.6, 3]);
+      ctx.lineDashOffset = -flow * 1.4;
+      ctx.lineWidth = Math.max(1, L.w * .8);
+      ctx.strokeStyle = `rgba(255,255,255,${Math.min(1, L.bright * 1.1).toFixed(3)})`;
+      ctx.beginPath(); ctx.moveTo(L.pts[start].x, L.pts[start].y);
+      for (let j = start + 1; j <= n; j++) ctx.lineTo(L.pts[j].x, L.pts[j].y);
+      ctx.stroke();
+    }
+    if (L.el && k > .05) { L.el.classList.add('on'); }
+    if (L.label && k > .05) lit++;
+  }
+  ctx.setLineDash([]);
+  // keep the type clean: lanes fade out behind the text column (desktop)
+  if (T && !mq.matches) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    const g = ctx.createLinearGradient(0, 0, T.x1 + 160, 0);
+    g.addColorStop(0, 'rgba(0,0,0,.94)'); g.addColorStop(.72, 'rgba(0,0,0,.85)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, T.x1 + 160, T.y1);
+    const g2 = ctx.createLinearGradient(0, T.y1, 0, T.y1 + 90);
+    g2.addColorStop(0, 'rgba(0,0,0,.85)'); g2.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, T.y1, T.x1 * .9, 90);
+    ctx.restore();
+  }
+  // faint dust near the convergence point (as in the Tension Graphic)
+  const R = rng(99);
+  ctx.fillStyle = 'rgba(255,255,255,.5)';
+  const dk = clamp((t - 1.6) / 1.2);
+  for (let i = 0; i < 70 * dk; i++) {
+    const a = R() * Math.PI * 2, r = 30 + R() * 240;
+    const x = P.x - Math.abs(Math.cos(a)) * r * 1.4, y = P.y + Math.sin(a) * r * .55;
+    const tw = .4 + .6 * Math.sin(t * 1.5 + i);
+    ctx.globalAlpha = tw * .6;
+    ctx.fillRect(x, y, R() < .2 ? 4 : 2, 1.5);
+  }
+  ctx.globalAlpha = 1;
+  countEl.textContent = String(lit).padStart(2, '0');
+  if (t > 1.9) arrive.classList.add('on');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

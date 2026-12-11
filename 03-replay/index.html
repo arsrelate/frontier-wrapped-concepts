@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>03 · Replay — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  /* Concept 03 — Replay.
+     "Played back", taken literally: the year as a waveform of 365 strokes (one per day),
+     a playhead that runs Jan → Dec on load, and the season's real moments pinned on the
+     tape. Hover to scrub. Lime = the playhead. */
+  .stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; }
+  .hero {
+    flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); column-gap: clamp(40px, 6vw, 110px);
+    align-items: stretch; padding: clamp(20px, 3.4vh, 44px) var(--pad) 40px;
+  }
+  .left { display: flex; flex-direction: column; min-width: 0; }
+  h1 { font-weight: 450; letter-spacing: -.05em; line-height: .88; }
+  h1 .l1 { display: block; margin-left: -.04em; }
+  h1 .l2 { display: flex; align-items: center; gap: .14em; margin-left: -.04em; }
+  .play { width: .52em; height: .52em; margin-top: .08em; flex: none; }
+  .sub { max-width: 28ch; }
+  .right { padding-top: 6px; }
+
+  .tape { position: relative; margin-top: auto; padding: 40px 0 0; user-select: none; }
+  .tape-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0 0 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+  .tape-head b { font-family: var(--mono); font-weight: 400; color: #fff; font-size: 11px; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+  .wave { position: relative; height: clamp(180px, 25vh, 250px); cursor: ew-resize; touch-action: pan-y; }
+  .wave canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .marks { position: absolute; inset: 0; pointer-events: none; }
+  .mark { position: absolute; top: calc(var(--tier) * 20px + 4px); bottom: 40%; width: 1px; }
+  .mark .lbl { position: absolute; z-index: 2; top: -7px; left: 4px; padding: 0 5px; background: #000; white-space: nowrap; color: #bdbdbd; opacity: 0; transform: translateY(6px); transition: opacity .3s, transform .55s var(--ease-back); }
+  .mark.flip .lbl { left: auto; right: 4px; }
+  .mark .stem { position: absolute; left: 0; top: 0; bottom: 0; width: 1px; background: linear-gradient(#5a5a5a, #5a5a5a 70%, transparent); transform-origin: top; transform: scaleY(0); transition: transform .5s var(--ease-out); }
+  .mark .span { position: absolute; left: 0; top: 0; height: 1px; width: var(--span, 0px); background: #5a5a5a; transform-origin: left; transform: scaleX(0); transition: transform .7s var(--ease-out); }
+  .mark .span::after { content: ''; position: absolute; right: 0; top: 0; width: 1px; height: 8px; background: #5a5a5a; }
+  .mark.on .lbl { opacity: 1; transform: none; }
+  .mark.on .stem, .mark.on .span { transform: none; }
+  .axis { display: flex; justify-content: space-between; margin-top: 10px; }
+  .axis span { color: #555; }
+  .tc { position: absolute; z-index: 3; top: -2px; transform: translate(-50%, -100%); white-space: nowrap; color: #fff; pointer-events: none; padding: 0 5px; margin-top: -6px; background: #000; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    h1 .l1 { font-size: 20.5vw !important; white-space: normal !important; }
+    h1 .l2 { font-size: 20.5vw; }
+    .tape { margin-top: 0; padding: 26px 0 18px; }
+    .wave { height: 170px; }
+    .mark.hide-sm { display: none; }
+    .right { margin-top: 8px; padding-bottom: 40px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <header data-topbar></header>
+  <main class="hero">
+    <div class="left">
+      <h1 aria-label="Frontier Wrapped 2026">
+        <span class="l1" data-fit>Frontier Wrapped</span>
+        <span class="l2" data-l2><span data-year>2026</span>
+          <svg class="play" viewBox="0 0 40 40" aria-hidden="true"><path d="M7 4v32" stroke="#fff" stroke-width="4"/><path d="M14 9l20 11-20 11" stroke="#fff" stroke-width="4" fill="none" stroke-linejoin="miter"/></svg>
+        </span>
+      </h1>
+      <p class="sub">Every market, every swing, every round you showed up for, <span class="dim">played back.</span></p>
+      <section class="tape" data-tape aria-label="2026 timeline">
+          <div class="tape-head mono"><span data-state>Playing back 2026</span><span><b data-day>001</b> / 365</span></div>
+          <div class="wave" data-wave>
+            <canvas data-canvas aria-hidden="true"></canvas>
+            <div class="marks" data-marks></div>
+            <span class="tc mono" data-tc>01 Jan</span>
+          </div>
+          <div class="axis mono" data-axis></div>
+  </section>
+    </div>
+    <div class="right" data-wallet></div>
+  </main>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+(() => {
+'use strict';
+const { mountTopbar, mountWalletPanel, mountNav, odometer, fitText, fitCanvas, rng, ease, clamp, lerp, reduced, isShot } = window.FTKit;
+
+mountTopbar(document.querySelector('[data-topbar]'));
+mountWalletPanel(document.querySelector('[data-wallet]'), { withHandle: 'collapsed' });
+mountNav('replay');
+const mq = matchMedia('(max-width: 900px)');
+const fitEl = document.querySelector('[data-fit]');
+fitText(fitEl, { min: 40, max: 150 });
+new ResizeObserver(() => document.querySelector('[data-l2]').style.fontSize = getComputedStyle(fitEl).fontSize).observe(fitEl);
+document.fonts.ready.then(() => odometer(document.querySelector('[data-year]'), '2026', { delay: 200 }));
+
+
+const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MDAYS = [31,28,31,30,31,30,31,31,30,31,30,31];
+const doy = (m, d) => MDAYS.slice(0, m).reduce((a, b) => a + b, 0) + d; // m 0-based
+const dateOf = n => { let m = 0; while (n > MDAYS[m]) { n -= MDAYS[m]; m++; } return `${String(n).padStart(2, '0')} ${MONTHS[m]}`; };
+document.querySelector('[data-axis]').innerHTML = MONTHS.map(m => `<span>${m}</span>`).join('');
+
+// Facts on record (brief §3, FT Season 1 banner). Positions are dates, not invented stats.
+const MARKS = [
+  { day: doy(8, 21), to: doy(10, 7), label: 'Season 1 · 21 Sep – 7 Nov', tier: 0 },
+  { day: doy(10, 14), label: 'London Grand Final · 14 Nov', tier: 1 },
+  { day: doy(10, 19), label: '$ANT live on Solana · 19 Nov', tier: 2, sm: true },
+  { day: doy(11, 3), to: doy(11, 12), label: 'Bitget Wallet · 3–12 Dec', tier: 3, sm: true },
+];
+const marksEl = document.querySelector('[data-marks]');
+marksEl.innerHTML = MARKS.map(m => `<div class="mark ${m.sm ? 'hide-sm' : ''}" style="--tier:${m.tier};left:${((m.day - .5) / 365 * 100).toFixed(3)}%">${m.to ? '<span class="span"></span>' : ''}<span class="stem"></span><span class="lbl mono">${m.label}</span></div>`).join('');
+const markEls = [...marksEl.children];
+// labels sit right of their stem unless they would run off the tape, then they flip left
+const flip = () => {
+  const W = marksEl.getBoundingClientRect().width;
+  const mobile = mq.matches;
+  markEls.forEach((el, i) => {
+    const m = MARKS[i];
+    el.style.setProperty('--tier', mobile ? Math.min(m.tier, 1) : m.tier);
+    if (m.to) el.style.setProperty('--span', ((m.to - m.day) / 365 * W).toFixed(1) + 'px');
+    el.classList.remove('flip');
+    const lw = el.querySelector('.lbl').scrollWidth;
+    if ((m.day / 365) * W + 8 + lw > W - 70) el.classList.add('flip');
+  });
+};
+
+// The year's activity: weekly rhythm, a quiet summer, the season building into the final.
+const R = rng(365);
+const act = [];
+for (let d = 1; d <= 365; d++) {
+  const x = d / 365;
+  let v = .16 + .09 * Math.sin(d / 7 * Math.PI * 2) + .22 * Math.pow(Math.sin(x * Math.PI * 2.6 + .4), 2) + .12 * Math.pow(Math.sin(x * 9.1), 4);
+  if (R() < .035) v += .35 + R() * .3;
+  if (d >= doy(8, 21) && d <= doy(10, 7)) v += .22 + .12 * Math.sin(d * .9);
+  for (const m of MARKS) v += .55 * Math.exp(-Math.pow((d - m.day) / 2.2, 2));
+  v += (R() - .5) * .22;
+  act.push(clamp(v, .05, 1));
+}
+
+const wave = document.querySelector('[data-wave]');
+const cv = document.querySelector('[data-canvas]');
+const tc = document.querySelector('[data-tc]'), dayEl = document.querySelector('[data-day]'), stateEl = document.querySelector('[data-state]');
+const st = fitCanvas(cv, () => flip());
+let t0 = performance.now() + 350; if (reduced || isShot) t0 -= 9e3;
+let scrub = null;
+const RUN = 3.8;
+const grow = new Float32Array(365);
+
+wave.addEventListener('pointermove', e => { const r = wave.getBoundingClientRect(); scrub = clamp((e.clientX - r.left) / r.width) * 365; });
+wave.addEventListener('pointerleave', () => (scrub = null));
+
+function frame(now) {
+  const { ctx, w, h } = st;
+  const t = (now - t0) / 1000;
+  ctx.clearRect(0, 0, w, h);
+  const mobile = mq.matches;
+  const runK = ease.outCubic(clamp(t / RUN));
+  let head = scrub ?? runK * 365;
+  const played = runK * 365;
+  // bars: daily on desktop, weekly on mobile
+  const step = mobile ? 7 : 1;
+  const n = Math.ceil(365 / step);
+  const gap = w / n;
+  const bw = mobile ? Math.max(2, gap * .5) : Math.max(1.2, Math.min(2.4, gap * .52));
+  const mid = h * .74, amp = h * .4;
+  for (let i = 0; i < n; i++) {
+    const d0 = i * step;
+    let v = 0; for (let k = 0; k < step && d0 + k < 365; k++) v = Math.max(v, act[d0 + k]);
+    const dayAt = d0 + step / 2;
+    const passed = dayAt <= played;
+    if (passed) grow[i] = Math.min(1, grow[i] + .07);
+    const g = ease.outBack(grow[i], 2.2);
+    const hgt = Math.max(1, v * amp * (passed ? g : .22));
+    const x = (i + .5) * gap;
+    const lit = dayAt <= head;
+    ctx.fillStyle = lit ? (passed ? '#ffffff' : '#bdbdbd') : '#2c2c2c';
+    if (!lit && passed) ctx.fillStyle = '#4a4a4a';
+    ctx.fillRect(x - bw / 2, mid - hgt, bw, hgt);
+    ctx.fillStyle = lit ? 'rgba(255,255,255,.28)' : '#1c1c1c';
+    ctx.fillRect(x - bw / 2, mid + 2, bw, hgt * .3);
+  }
+  // baseline
+  ctx.fillStyle = '#2a2a2a'; ctx.fillRect(0, mid + .5, w, 1);
+  // playhead — the single lime element
+  const px = clamp(head / 365) * w;
+  ctx.fillStyle = '#bbff3d';
+  const top = mobile ? h * .44 : h * .3;
+  ctx.fillRect(Math.round(px) - 1, top, 2, h - top);
+  const day = clamp(Math.round(head), 1, 365);
+  tc.style.left = clamp(px, 34, w - 34) + 'px';
+  tc.style.top = top + 'px';
+  tc.textContent = dateOf(day);
+  dayEl.textContent = String(day).padStart(3, '0');
+  markEls.forEach((el, i) => { if (MARKS[i].day <= played + .5) el.classList.add('on'); });
+  stateEl.textContent = scrub != null ? 'Scrubbing 2026' : (t < RUN ? 'Playing back 2026' : '2026 · ready to play back');
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

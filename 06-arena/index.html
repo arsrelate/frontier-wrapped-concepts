@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>06 · Arena — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  /* Concept 06 — Arena.
+     Tradertainment, played back: the room itself is the hero. Crushed-black event photo
+     with FT strokes pasted over it (the main site's Porsche treatment), the season scrolling
+     past as a ticker. Lime = the "now playing" dot (the same status dot as the main site's Season 1 chip). */
+  .stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; background: #000; }
+  .photo { position: absolute; inset: 0; z-index: 0; }
+  .photo img { position: absolute; right: 0; top: 0; height: 100%; width: 72%; object-fit: cover; object-position: 50% 30%;
+    filter: grayscale(1) contrast(1.45) brightness(.62); }
+  .photo::after { content: ''; position: absolute; inset: 0;
+    background:
+      linear-gradient(90deg, #000 28%, rgba(0,0,0,.72) 46%, rgba(0,0,0,.1) 70%, rgba(0,0,0,.35) 100%),
+      linear-gradient(0deg, #000 0%, rgba(0,0,0,.4) 26%, transparent 50%),
+      linear-gradient(180deg, rgba(0,0,0,.65) 0%, transparent 30%); }
+  #fx { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+  .grain { position: absolute; inset: 0; z-index: 1; pointer-events: none; opacity: .16; mix-blend-mode: screen;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.3 -.45'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+  .hero { position: relative; z-index: 2; flex: 1; display: flex; flex-direction: column; padding: 4px var(--pad) 0; }
+  h1 { font-weight: 450; letter-spacing: -.05em; line-height: .86; }
+  h1 .l1 { display: block; margin-left: -.04em; white-space: nowrap; }
+  .row2 { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 430px); column-gap: 48px; align-items: end; padding-bottom: 30px; }
+  .year { font-size: var(--h1size, 120px); font-weight: 450; letter-spacing: -.05em; line-height: .86; margin-left: -.04em; }
+  .left { align-self: start; }
+  .quote { margin-top: clamp(40px, 10vh, 120px); display: flex; flex-direction: column; gap: 6px; }
+  .quote .mono:first-child { color: #d6d6d6; }
+  .ticker { position: relative; z-index: 2; display: flex; align-items: center; height: 46px; border-top: 1px solid #1d1d1d; background: rgba(0,0,0,.78); }
+  .ticker .now { flex: none; display: flex; align-items: center; gap: 10px; padding: 0 22px 0 var(--pad); height: 100%; border-right: 1px solid #1d1d1d; color: #e6e6e6; }
+  .ticker .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--lime); }
+  .ticker .track { overflow: hidden; flex: 1; -webkit-mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); mask-image: linear-gradient(90deg, transparent, #000 6%, #000 94%, transparent); }
+  .ticker .run { display: inline-flex; white-space: nowrap; animation: run 48s linear infinite; }
+  .ticker .run span { padding: 0 22px; color: #8a8a8a; }
+  .ticker .run span b { font-weight: 400; color: #e0e0e0; }
+  @keyframes run { to { transform: translateX(-50%); } }
+  html.shot .ticker .run { animation: none; }
+
+  @media (max-width: 900px) {
+    .photo img { width: 100%; height: 70%; object-position: 62% 20%; }
+    .photo::after { background: linear-gradient(0deg, #000 30%, rgba(0,0,0,.5) 55%, rgba(0,0,0,.2) 75%, rgba(0,0,0,.6) 100%); }
+    h1 .l1 { white-space: normal !important; font-size: 20.5vw !important; line-height: .88; }
+    .year { font-size: 20.5vw; line-height: .88; }
+    .row2 { grid-template-columns: 1fr; }
+    .quote { margin: 18px 0 26px; }
+    .hero { padding-top: 150px; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="photo" aria-hidden="true"><img src="../assets/arena.jpg" alt=""></div>
+  <canvas id="fx" aria-hidden="true"></canvas>
+  <div class="grain" aria-hidden="true"></div>
+  <header data-topbar style="position:relative;z-index:3"></header>
+  <main class="hero">
+    <h1 aria-label="Frontier Wrapped 2026"><span class="l1" data-fit>Frontier Wrapped</span></h1>
+    <div class="row2">
+      <div class="left">
+        <div class="year" data-year>2026</div>
+        <p class="sub">Your 2026, traded. <span class="dim">Every market, every swing, every round you showed up for, played back.</span></p>
+        <div class="quote"><span class="mono">The leaderboard remembers.</span><span class="mono">Season 1 · four cities · one title</span></div>
+      </div>
+      <div data-wallet></div>
+    </div>
+  </main>
+  <div class="ticker mono" aria-label="Season 1 recap">
+    <div class="now"><span class="dot"></span>Now playing</div>
+    <div class="track"><div class="run" data-run></div></div>
+  </div>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+(() => {
+'use strict';
+const { mountTopbar, mountWalletPanel, mountNav, odometer, fitText, fitCanvas, rng, ease, clamp, reduced, isShot } = window.FTKit;
+
+mountTopbar(document.querySelector('[data-topbar]'));
+mountWalletPanel(document.querySelector('[data-wallet]'), { withHandle: 'collapsed', compactHelper: true });
+mountNav('arena');
+const fitEl = document.querySelector('[data-fit]');
+fitText(fitEl, { min: 44, max: 240 });
+new ResizeObserver(() => document.documentElement.style.setProperty('--h1size', getComputedStyle(fitEl).fontSize)).observe(fitEl);
+document.fonts.ready.then(() => odometer(document.querySelector('[data-year]'), '2026', { delay: 300 }));
+
+// Season 1 on record (brief §3)
+const items = ['<b>Belgrade</b> @Solana_Sailor', '<b>Seoul</b> Saewoo', '<b>Singapore</b> Galileo Wilson', '<b>London Grand Final</b> @idatsy · 14 Nov', '<b>Most played feature</b> 500x Boost', '<b>New genre unlocked</b> $ANT on Solana', '<b>First collab</b> Bitget Wallet', '<b>Season 2</b> loading'];
+document.querySelector('[data-run]').innerHTML = [...items, ...items].map(t => `<span>${t}</span>`).join('<span style="padding:0;color:#333">/</span>');
+
+/* FT strokes pasted over the photo — the same treatment as the main site's Porsche hero */
+const canvas = document.getElementById('fx');
+const mq = matchMedia('(max-width: 900px)');
+let marks = [];
+const st = fitCanvas(canvas, ({ w, h }) => {
+  const R = rng(26);
+  marks = [];
+  const mobile = mq.matches;
+  const box = mobile ? { x0: w * .35, x1: w * .98, y0: 60, y1: 190 } : { x0: w * .5, x1: w * .97, y0: h * .3, y1: h * .9 };
+  const n = mobile ? 14 : 44;
+  for (let i = 0; i < n; i++) {
+    const angs = [0, Math.PI / 2, Math.PI / 6, -Math.PI / 6, Math.PI / 3, -Math.PI / 3];
+    const tx = box.x0 + R() * (box.x1 - box.x0), ty = box.y0 + Math.pow(R(), 1.2) * (box.y1 - box.y0);
+    marks.push({ tx, ty, a: angs[Math.floor(R() * angs.length)] + (R() - .5) * .12, len: (mobile ? 12 : 18) + R() * (mobile ? 18 : 30),
+      x0: tx + (R() - .5) * 400, y0: ty - 200 - R() * 300, a0: R() * 6.28, delay: .2 + R() * 1.3, ph: R() * 6.28, alpha: .55 + R() * .45 });
+  }
+});
+const t0 = performance.now() - ((reduced || isShot) ? 6000 : 0);
+function frame(now) {
+  const { ctx, w, h } = st;
+  const t = (now - t0) / 1000;
+  ctx.clearRect(0, 0, w, h);
+  ctx.lineCap = 'butt';
+  const lw = mq.matches ? 2.2 : 3.2;
+  for (const m of marks) {
+    const k = clamp((t - m.delay) / 1.1);
+    if (k <= 0) continue;
+    const e = ease.outCubic(k), ea = ease.outBack(k, 1.5);
+    const x = m.x0 + (m.tx - m.x0) * e + Math.sin(t * .3 + m.ph) * 1.5;
+    const y = m.y0 + (m.ty - m.y0) * e + Math.cos(t * .25 + m.ph) * 1.5;
+    const a = m.a0 + (m.a - m.a0) * ea;
+    ctx.strokeStyle = `rgba(255,255,255,${(m.alpha * (.4 + .6 * k)).toFixed(3)})`;
+    ctx.lineWidth = lw;
+    const c = Math.cos(a) * m.len / 2, s2 = Math.sin(a) * m.len / 2;
+    ctx.beginPath(); ctx.moveTo(x - c, y - s2); ctx.lineTo(x + c, y + s2); ctx.stroke();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

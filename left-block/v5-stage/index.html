@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V5 Stage — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../../shared/fonts.css">
+<link rel="stylesheet" href="../shared/page.css">
+<style>
+  /* Figma 75:121 — light studio block with the 3D FT slab and rods */
+  .art { background: #dcdedd center / 100% 100% no-repeat; }   /* exact studio gradient painted by JS (shared with the dissolve) */
+  .art .fade { display: none; }
+  /* title: pure #FFFFFF, difference blend, in the top-most layer of the page (moved out of the block by JS) */
+  .title.top { position: absolute; z-index: 1000; mix-blend-mode: difference; pointer-events: none; }
+  .title.top h1, .title.top .yr, .title.top .lbl, .title.top .lbl span { color: #fff; opacity: 0; }
+  .title.top canvas { position: absolute; left: 0; top: 0; pointer-events: none; }
+  /* transition: one front sweeps the block; the form slides with the same duration and easing */
+  .form-side { transition: transform 2.2s cubic-bezier(.16, 1, .3, 1); }
+  body.go .form-side { transform: translateX(calc(-50% - 4px)); }
+  .art, .title.top { transition: opacity .3s cubic-bezier(.16, 1, .3, 1), visibility 0s; }
+  body.go .art, body.go .title.top { opacity: 0; pointer-events: none; visibility: hidden; transition: opacity .3s cubic-bezier(.16, 1, .3, 1), visibility 0s .3s; }
+  #fx { display: none; }
+  body.go #fx { display: block; }
+  body.done #fx { display: none; }
+  #fx { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 1; }
+  .form-side { position: relative; z-index: 2; }
+  .form-wrap, .lockup, .privacy { position: relative; z-index: 2; }
+  @media (max-width: 900px) { body.go .form-side { transform: none; } }
+</style>
+</head>
+<body>
+<script src="../../assets/three.bundle.js"></script>
+<script src="../shared/page.js"></script>
+<script>
+/* V5 — Stage (Figma 75:121).
+   Light studio block: the FT slab (mark cut through, dark-to-light grain finish) with rods,
+   turning slowly; drag to spin it (with momentum), the rods turn on their own axes.
+   Form is pre-filled for the demo. "Generate my Wrapped": the whole left block dissolves into FT strokes
+   that stream to the right, and the form slides to the centre of the screen. Click again to reset. */
+(() => {
+'use strict';
+const { THREE, RoomEnvironment } = window.FTThree;
+const { mount, rng, ease, clamp, lerp, reduced, isShot, FT_BARS } = window.FTPage;
+const ui = mount({ key: 'v5-stage', gl: true });
+const host = ui.gl;
+
+/* ---------- pre-filled form (demo values) ---------- */
+const input = document.querySelector('[data-input]');
+input.value = '8MZZix7yFzfgcTsdcvorrYqreVG1g68Ku7V1uzkYkMES';
+input.dispatchEvent(new Event('input'));
+document.querySelectorAll('.fld input')[1].value = '@frontier_trader';
+const cta = document.querySelector('[data-cta]');
+
+/* ---------- 3D ---------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.setClearColor(0x000000, 0);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+host.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), .04).texture;
+scene.environmentIntensity = .9;
+const camera = new THREE.PerspectiveCamera(26, 1, .1, 60);
+camera.position.set(0, 0, 17);
+
+// slab face: dark at the top fading to light grey at the bottom, with grain (as in the render)
+const faceTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const gr = g.createLinearGradient(0, 0, 0, 512);
+  gr.addColorStop(0, '#0c0c0c'); gr.addColorStop(.38, '#161616'); gr.addColorStop(.72, '#8c8c8c'); gr.addColorStop(1, '#dadada');
+  g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+  const img = g.getImageData(0, 0, 512, 512), d = img.data, R = rng(9);
+  for (let i = 0; i < d.length; i += 4) { const n = (R() - .5) * 46; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.repeat.set(.25, .25); t.offset.set(.5, .5);
+  return t;
+})();
+const S = 2.55 / 69.26, toW = (x, y) => [(x - 39.93) * S, -(y - 39.93) * S];
+const Wd = 4, Rr = .3, shape = new THREE.Shape();
+shape.moveTo(-Wd / 2 + Rr, -Wd / 2);
+shape.lineTo(Wd / 2 - Rr, -Wd / 2); shape.quadraticCurveTo(Wd / 2, -Wd / 2, Wd / 2, -Wd / 2 + Rr);
+shape.lineTo(Wd / 2, Wd / 2 - Rr); shape.quadraticCurveTo(Wd / 2, Wd / 2, Wd / 2 - Rr, Wd / 2);
+shape.lineTo(-Wd / 2 + Rr, Wd / 2); shape.quadraticCurveTo(-Wd / 2, Wd / 2, -Wd / 2, Wd / 2 - Rr);
+shape.lineTo(-Wd / 2, -Wd / 2 + Rr); shape.quadraticCurveTo(-Wd / 2, -Wd / 2, -Wd / 2 + Rr, -Wd / 2);
+for (const [x0, y0, x1, y1] of FT_BARS) {
+  const [ax, ay] = toW(x0, y0), [bx, by] = toW(x1, y1), h = new THREE.Path();
+  h.moveTo(ax, ay); h.lineTo(ax, by); h.lineTo(bx, by); h.lineTo(bx, ay); h.lineTo(ax, ay);
+  shape.holes.push(h);
+}
+const geo = new THREE.ExtrudeGeometry(shape, { depth: .5, bevelEnabled: true, bevelThickness: .05, bevelSize: .05, bevelSegments: 5, curveSegments: 12 });
+geo.translate(0, 0, -.25);
+const slabMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: .5, metalness: .25, envMapIntensity: .6 });
+const slab = new THREE.Mesh(geo, slabMat);
+const rig = new THREE.Group(); rig.add(slab); scene.add(rig);
+
+// rods: polished, as in the render
+const R = rng(14);
+const rodGeo = new THREE.CapsuleGeometry(.055, 2.6, 8, 20);
+const chrome = new THREE.MeshStandardMaterial({ color: 0xb9b9b9, metalness: 1, roughness: .2 });
+const rods = [];
+for (let i = 0; i < 11; i++) {
+  const m = new THREE.Mesh(rodGeo, chrome);
+  const a = R() * Math.PI * 2, r = 2.9 + R() * 1.6;
+  const home = new THREE.Vector3(Math.cos(a) * r * 1.05, Math.sin(a) * r * .95, (R() - .3) * 3.4);
+  m.scale.set(1, .7 + R() * .8, 1);
+  rods.push({ m, home, rot: new THREE.Euler(R() * 3.14, R() * 3.14, R() * 3.14), spin: (R() < .5 ? -1 : 1) * (.15 + R() * .25), bob: R() * 6.28, orbit: (R() - .5) * .12 });
+  scene.add(m);
+}
+[[2, .55, .2], [4, -.4, -.3]].forEach(([bar, tx, tz]) => {      // rods running through the cut mark
+  const [x0, y0, x1, y1] = FT_BARS[bar], [cx, cy] = toW((x0 + x1) / 2, (y0 + y1) / 2);
+  const m = new THREE.Mesh(rodGeo, chrome);
+  m.position.set(cx, cy, 0); m.rotation.set(Math.PI / 2 + tx * .5, tz, 0); m.scale.set(.85, 1.1, .85);
+  rig.add(m);
+});
+scene.add(new THREE.HemisphereLight(0xffffff, 0xbfc1c0, .9));
+const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-4, 6, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0xffffff, 1.2); rim.position.set(5, -2, -4); scene.add(rim);
+
+let W = 1, H = 1;
+const resize = () => {
+  W = host.clientWidth; H = host.clientHeight;
+  renderer.setSize(W, H, false);
+  camera.aspect = W / H; camera.position.z = W / H < .75 ? 20 : 17;
+  camera.setViewOffset(W, H, -W * .02, Math.min(120, H * .1), W, H);
+  camera.updateProjectionMatrix();
+};
+new ResizeObserver(resize).observe(host); resize();
+
+// drag to spin (with momentum)
+let yaw = -.25, pitch = .02, vy = .22, vp = 0, drag = null;
+ui.art.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+addEventListener('pointermove', e => {
+  if (!drag) return;
+  const now = performance.now(), dt = Math.max(8, now - drag.t) / 1000, dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  yaw += dx * .008; pitch = clamp(pitch + dy * .006, -.8, .8); vy = dx * .008 / dt; vp = dy * .006 / dt;
+  drag = { x: e.clientX, y: e.clientY, t: now };
+});
+addEventListener('pointerup', () => { drag = null; });
+
+/* ---------- dissolve into strokes ---------- */
+const fx = document.createElement('canvas'); fx.id = 'fx'; document.body.appendChild(fx);
+const fctx = fx.getContext('2d');
+let sticks = null, goT = 0, SN = null;
+
+// title → top layer of the page, kept aligned with the block
+const titleEl = ui.art.querySelector('.title');
+titleEl.classList.add('top');
+document.body.appendChild(titleEl);
+const placeTitle = () => {
+  const r = ui.art.getBoundingClientRect();
+  Object.assign(titleEl.style, { left: r.left + scrollX + 20 + 'px', top: 'auto', width: r.width - 40 + 'px', right: 'auto',
+    bottom: 'auto' });
+  titleEl.style.top = (r.bottom + scrollY - 20 - titleEl.offsetHeight) + 'px';
+};
+// the title is painted (#FFFFFF) into a canvas laid out from the DOM text, so the dissolve can copy it pixel-exact
+const tcv = document.createElement('canvas'); titleEl.appendChild(tcv);
+function paintTitle() {
+  const dpr = Math.min(2, devicePixelRatio || 1), tr = titleEl.getBoundingClientRect();
+  const pad = 40;                                                      // room for descenders / overhang
+  tcv.width = Math.round((tr.width + pad * 2) * dpr); tcv.height = Math.round((tr.height + pad * 2) * dpr);
+  Object.assign(tcv.style, { width: tr.width + pad * 2 + 'px', height: tr.height + pad * 2 + 'px', left: -pad + 'px', top: -pad + 'px' });
+  const g = tcv.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, tcv.width, tcv.height);
+  g.fillStyle = '#fff'; g.textBaseline = 'alphabetic';
+  const line = (el, text, x, top, lhMul) => {
+    const cs = getComputedStyle(el), fs = parseFloat(cs.fontSize);
+    g.font = `${cs.fontWeight} ${fs}px ${cs.fontFamily}`;
+    if ('letterSpacing' in g) g.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+    const m = g.measureText(text), A = m.fontBoundingBoxAscent, D = m.fontBoundingBoxDescent, lh = fs * lhMul;
+    g.fillText(text, x - tr.left + pad, top - tr.top + pad + (lh - (A + D)) / 2 + A);
+  };
+  const h1 = titleEl.querySelector('h1'), yr = titleEl.querySelector('.yr'), lbl = titleEl.querySelector('.lbl');
+  const r1 = h1.getBoundingClientRect(), r2 = yr.getBoundingClientRect(), r3 = lbl.getBoundingClientRect();
+  line(h1, h1.textContent, r1.left, r1.top, .9);
+  line(yr, yr.textContent, r2.left, r2.top, .9);
+  const fs3 = parseFloat(getComputedStyle(lbl).fontSize);
+  line(lbl, 'Your best trades across', r3.left, r3.top, 1.25);
+  line(lbl, 'Solana, played back.', r3.left, r3.top + fs3 * 1.25, 1.25);
+}
+const relayout = () => { placeTitle(); paintTitle(); };
+new ResizeObserver(relayout).observe(ui.art); addEventListener('scroll', placeTitle, { passive: true }); document.fonts.ready.then(relayout);
+
+// brand Scatter hash (verbatim from the FT tool, scatter-grid.mjs)
+const hash = (a, b, seed) => { const h = Math.sin(a * 127.1 + b * 311.7 + (seed - 1) * .173) * 43758.5453; return h - Math.floor(h); };
+
+// studio background: painted once to a canvas and used both by CSS and by the dissolve, so the hand-off is pixel-exact
+let BG = null;
+function paintBG() {
+  const r = ui.art.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1);
+  const c = document.createElement('canvas'); c.width = Math.round(r.width * dpr); c.height = Math.round(r.height * dpr);
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  g.save(); g.translate(w / 2, h * .38); g.scale(.9 * w, .7 * h);
+  const gr = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+  gr.addColorStop(0, '#eef0ef'); gr.addColorStop(.62, '#dcdedd'); gr.addColorStop(1, '#cfd1d0');
+  g.fillStyle = gr; g.fillRect(-2, -2, 4, 4); g.restore();
+  BG = c;
+  ui.art.style.backgroundImage = `url(${c.toDataURL('image/png')})`;
+}
+new ResizeObserver(paintBG).observe(ui.art); paintBG();
+
+function snapshot() {
+  const r = ui.art.getBoundingClientRect(), dpr = .5;            // low-res copy: enough to tone the strokes, no hitch on click
+  const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr);
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(BG, 0, 0, w, h);
+  g.drawImage(renderer.domElement, 0, 0, w, h);
+  // the title, exactly as on screen: the same canvas, composited with difference
+  const tc = tcv.getBoundingClientRect();
+  g.globalCompositeOperation = 'difference';
+  g.drawImage(tcv, (tc.left - r.left) * dpr, (tc.top - r.top) * dpr, tc.width * dpr, tc.height * dpr);
+  g.globalCompositeOperation = 'source-over';
+  // sample the frozen frame onto the FT "even" stroke grid (tone = the image under each stroke)
+  const data = g.getImageData(0, 0, w, h).data;
+  const G = r.width < 520 ? 18 : 22, out = [];
+  const lum = (x, y) => { const i = (clamp(Math.round(y * dpr), 0, h - 1) * w + clamp(Math.round(x * dpr), 0, w - 1)) * 4; return (data[i] + data[i + 1] + data[i + 2]) / 765; };
+  let id = 0;
+  for (let j = 0; j * G <= r.height; j++) for (let i = 0; i * G <= r.width; i++) {
+    for (const [x, y, a] of [[i * G, j * G + G / 2, Math.PI / 2], [i * G + G / 2, j * G, 0]]) {
+      id++;
+      if (x > r.width || y > r.height) continue;
+      const h1 = hash(id, 1, 3), h2 = hash(id, 2, 3), h3 = hash(id, 3, 3), h4 = hash(id, 4, 3);
+      out.push({ x: r.left + x, y: r.top + y, a, l: lum(x, y), h1, h2, h3, h4,
+        lag: h4 * G * 2.5,                                   // ragged front edge
+        life: h4 < .3 ? .6 + h1 * .4 : 1.4 + h1 * .8,        // a share drops out fast (Scatter rule)
+        te: -1 });
+    }
+  }
+  return { list: out, G, left: r.left, width: r.width };
+}
+function go() {
+  SN = snapshot(); sticks = SN.list; goT = performance.now();
+  drawSticks(goT);                                   // first frame painted before the live block hides
+  document.body.classList.add('go');
+  cta.textContent = 'Scanning Solana…';
+}
+function reset() {
+  sticks = null; SN = null;
+  document.body.classList.remove('go', 'done');
+  fctx.setTransform(1, 0, 0, 1, 0, 0); fctx.clearRect(0, 0, fx.width, fx.height);
+  cta.textContent = 'Generate my Wrapped';
+}
+cta.addEventListener('click', e => {
+  e.stopImmediatePropagation();
+  if (!cta.classList.contains('ready')) return;
+  document.body.classList.contains('go') ? reset() : go();
+}, true);
+
+/* Dissolve (one move, no pause): on click the block crossfades into the FT stroke grid in 0.25 s while the
+   chaos front already starts crossing it left → right — same 2.2 s and the same expo-out curve as the form's slide.
+   Where the front passes, each stroke follows the Scatter rule: pushed right its own distance with a sideways
+   offset and a turn of up to ±0.8π (ease-out), a share drops out early, the rest fade (ease-in) at the end of
+   their own fixed life — every stroke is guaranteed to finish. */
+const SWEEP = 2.2;
+const sweepEase = (() => {                                  // cubic-bezier(.16, 1, .3, 1) — expo-out: sharp start, long soft tail
+  const bx = t => 3 * .16 * t * (1 - t) ** 2 + 3 * .3 * t * t * (1 - t) + t ** 3;
+  const by = t => 3 * 1 * t * (1 - t) ** 2 + 3 * 1 * t * t * (1 - t) + t ** 3;
+  return x => { let lo = 0, hi = 1; for (let i = 0; i < 22; i++) { const m = (lo + hi) / 2; bx(m) < x ? lo = m : hi = m; } return by((lo + hi) / 2); };
+})();
+function drawSticks(now) {
+  const dpr = Math.min(1.5, devicePixelRatio || 1);
+  if (fx.width !== Math.round(innerWidth * dpr)) { fx.width = Math.round(innerWidth * dpr); fx.height = Math.round(innerHeight * dpr); }
+  fctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fctx.clearRect(0, 0, innerWidth, innerHeight);
+  if (!sticks) return;
+  const t = (now - goT) / 1000, G = SN.G, LEN = G * .44;
+  const appear = 1 - Math.pow(1 - clamp(t / .3), 4);
+  const frontX = SN.left - G * 3 + sweepEase(clamp(t / SWEEP)) * (SN.width + G * 6);
+  const buckets = new Map();
+  let alive = 0;
+  for (const s of sticks) {
+    // Scatter falloff: strokes start to stir up to ~9 cells ahead of the front, so nothing waits still
+    const ahead = s.x + s.lag - frontX;
+    const pu = clamp(1 - ahead / (G * 9)), pre = pu * pu * (3 - 2 * pu) * .22;
+    if (s.te < 0 && ahead < 0) s.te = t;
+    let k = 0;
+    if (s.te >= 0) { k = (t - s.te) / s.life; if (k >= 1) continue; }
+    const e = pre + (1 - pre) * (1 - Math.pow(1 - k, 5));     // stir → flight, continuous (quint-out: sharp release)
+    const x = s.x + e * G * (.5 + .8 * s.h1) * (2 + 6 * s.h1) + (s.h2 - .5) * 0;
+    const y = s.y + e * (s.h2 - .5) * G * 2.6;
+    const a = s.a + e * (s.h3 - .5) * Math.PI * 1.6 + Math.sin(t * 2.2 + s.h1 * 6) * .12 * e;
+    let alpha = appear * (1 - Math.pow(k, 4));                  // holds, then fades late and quick
+    alive++;
+    alpha *= .28 + .72 * clamp(s.l);                        // the image stays readable in the grid
+    if (alpha < .02) continue;
+    const key = Math.round((.2 + .8 * clamp(s.l)) * 12) * 16 + Math.round(alpha * 15);
+    let path = buckets.get(key); if (!path) { path = new Path2D(); buckets.set(key, path); }
+    const c = Math.cos(a) * LEN / 2, sn = Math.sin(a) * LEN / 2;
+    path.moveTo(x - c, y - sn); path.lineTo(x + c, y + sn);
+  }
+  fctx.lineCap = 'butt';
+  fctx.lineWidth = Math.max(2, LEN / 5);
+  for (const [key, path] of buckets) {
+    const v = Math.round((Math.floor(key / 16) / 12) * 255), a = (key % 16) / 15;
+    fctx.strokeStyle = `rgba(${v},${v},${v},${a.toFixed(3)})`;
+    fctx.stroke(path);
+  }
+  if (!alive && t > SWEEP) { sticks = null; document.body.classList.add('done'); fctx.clearRect(0, 0, innerWidth, innerHeight); }
+}
+
+const t0 = performance.now();
+let last = t0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const t = (now - t0) / 1000 + ((reduced || isShot) ? 6 : 0);
+  if (!drag) {
+    vy = lerp(vy, reduced ? 0 : .22, 1 - Math.pow(.3, dt)); vp = lerp(vp, 0, 1 - Math.pow(.2, dt));
+    yaw += vy * dt; pitch = lerp(pitch + vp * dt, .02 + Math.sin(t * .35) * .06, 1 - Math.pow(.5, dt));
+  }
+  rig.rotation.set(pitch, yaw, 0);
+  const intro = ease.outCubic(clamp(t / 1.6));
+  for (const r of rods) {
+    const ang = t * r.orbit;
+    const x = r.home.x * Math.cos(ang) - r.home.z * Math.sin(ang), z = r.home.x * Math.sin(ang) + r.home.z * Math.cos(ang);
+    r.m.position.set(x * (1 + (1 - intro) * 1.5), r.home.y * (1 + (1 - intro) * 1.5) + Math.sin(t * .5 + r.bob) * .08, z);
+    r.m.rotation.set(r.rot.x + t * r.spin, r.rot.y + t * r.spin * .7, r.rot.z);
+  }
+  camera.lookAt(0, 0, 0);
+  // stop the 3D as soon as the block has crossfaded into the strokes (keeps the dissolve at full frame rate)
+  const goingOn = document.body.classList.contains('go');
+  if (!goingOn || (sticks && now - goT < 600)) renderer.render(scene, camera);
+  drawSticks(now);
+  ui.art.style.cursor = drag ? 'grabbing' : 'grab';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

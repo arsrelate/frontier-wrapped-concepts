@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>04 · Unwrap — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../shared/base.css">
+<style>
+  /* Concept 04 — Unwrap.
+     The Spotify Wrapped mechanic made visible before you start: your personal cards are
+     already dealt, values sealed with FT strokes. Paste a wallet to unwrap them.
+     The deck cycles like stories; lime = the running story segment. */
+  .stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; overflow: hidden; }
+  .hero {
+    flex: 1; display: grid; grid-template-columns: minmax(340px, 620px) minmax(0, 1fr); column-gap: clamp(24px, 4vw, 72px);
+    padding: clamp(16px, 3vh, 40px) var(--pad) 56px; align-items: start;
+  }
+  .display { font-size: clamp(56px, 6.9vw, 116px); }
+  .sub { max-width: 24ch; }
+  .left [data-wallet] { margin-top: clamp(24px, 3.4vh, 40px); }
+  .deck-wrap { position: relative; display: grid; justify-items: center; align-content: start; padding-top: clamp(20px, 6vh, 70px); padding-bottom: 110px; }
+  .deck { position: relative; width: var(--cw); height: calc(var(--cw) * 1.25); --cw: clamp(300px, 27vw, 420px); }
+  .deck-note { position: absolute; z-index: 80; left: 50%; bottom: 0; transform: translateX(-50%); white-space: nowrap; color: #6a6a6a; display: flex; gap: 12px; align-items: center; }
+  .deck-note .k { border: 1px solid #333; padding: 2px 6px; color: #9a9a9a; }
+
+  .card {
+    position: absolute; inset: 0;
+    background: #0b0b0b; border: 1px solid #2a2a2a; border-radius: 14px;
+    padding: calc(var(--cw) * .05);
+    display: flex; flex-direction: column;
+    font-size: calc(var(--cw) / 400 * 16px);
+    transform-origin: 50% 120%;
+    transition: transform .9s var(--ease-out), filter .6s, opacity .6s;
+    box-shadow: 0 30px 60px -20px rgba(0,0,0,.9);
+    overflow: hidden;
+  }
+  .card .segs { display: grid; grid-template-columns: repeat(12, 1fr); gap: 3px; margin-bottom: 1.4em; }
+  .card .seg { height: 2px; background: #2e2e2e; position: relative; overflow: hidden; }
+  .card .seg.done { background: #8a8a8a; }
+  .card .seg.active::after { content: ''; position: absolute; inset: 0; background: #666; transform-origin: left; transform: scaleX(.35); }
+  .card.front .seg.active::after { background: var(--lime); animation: seg var(--cycle) linear forwards; }
+  @keyframes seg { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  .card .lab { display: flex; justify-content: space-between; font-family: var(--mono); font-size: .66em; letter-spacing: .08em; text-transform: uppercase; color: #8a8a8a; }
+  .card h3 { font-weight: 450; font-size: 2.05em; line-height: .98; letter-spacing: -.035em; margin-top: .45em; }
+  .card .vis { flex: 1; position: relative; margin-top: 1.1em; min-height: 0; overflow: hidden; }
+  .card .foot { display: flex; justify-content: space-between; align-items: center; padding-top: .9em; border-top: 1px solid #1f1f1f; }
+  .card .foot img { height: .8em; opacity: .9; }
+  .card .foot span { font-family: var(--mono); font-size: .6em; letter-spacing: .08em; color: #6a6a6a; text-transform: uppercase; }
+  .card:not(.front) { filter: brightness(.42); }
+
+  /* sealed values: digits replaced by FT strokes */
+  .seal { display: inline-flex; align-items: center; gap: .09em; vertical-align: baseline; }
+  .seal i { display: inline-block; width: .44em; height: .1em; background: #3b3b3b; position: relative; top: -.32em; }
+  .seal i.v { width: .1em; height: .44em; top: -.15em; margin: 0 .17em; }
+  .card.front .seal i { animation: shimmer 2.4s ease-in-out infinite; animation-delay: calc(var(--k) * 60ms); }
+  @keyframes shimmer { 0%, 100% { background: #3b3b3b; } 45% { background: #6f6f6f; } }
+  .big { font-weight: 450; letter-spacing: -.045em; line-height: .9; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; padding: .55em 0; border-bottom: 1px solid #1c1c1c; }
+  .row .m { font-family: var(--mono); font-size: .66em; letter-spacing: .06em; color: #7a7a7a; text-transform: uppercase; }
+  .card.front .stagger > * { animation: pop .6s var(--ease-back) both; animation-delay: calc(var(--i) * 90ms + 150ms); }
+  @keyframes pop { from { opacity: 0; transform: translateY(12px) scale(.96); } to { opacity: 1; transform: none; } }
+  .chart path.line { stroke-dasharray: 600; stroke-dashoffset: 0; }
+  .card.front .chart path.line { animation: draw 1.6s var(--ease-out) both .2s; }
+  @keyframes draw { from { stroke-dashoffset: 600; } }
+  .apps { display: flex; flex-direction: column; gap: .05em; }
+  .apps div { display: flex; align-items: baseline; gap: .5em; font-weight: 450; font-size: 1.9em; letter-spacing: -.035em; line-height: 1.02; color: #9a9a9a; }
+  .apps div:first-child { color: #fff; }
+  .apps .m { font-family: var(--mono); font-size: .32em; letter-spacing: .06em; color: #6a6a6a; width: 2.4em; }
+  .crates { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; height: 100%; align-items: end; }
+  .crate { border: 1px solid #222; padding: .7em .6em; display: flex; flex-direction: column; gap: .6em; height: 100%; justify-content: space-between; }
+  .crate svg { width: 70%; align-self: center; }
+  .crate b { font-weight: 450; font-size: .95em; }
+  .crate span { font-family: var(--mono); font-size: .6em; letter-spacing: .06em; color: #7a7a7a; }
+
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: 1fr; }
+    .display { font-size: 20.5vw; }
+    .display .yr { display: flex; }
+    .card .foot span { display: none; }
+    .chart { height: 34% !important; }
+    .deck-wrap { padding: 34px 0 96px; }
+    .deck { --cw: min(78vw, 320px); }
+    .deck-note { bottom: 34px; }
+    .left { display: contents; }
+    .left .copy { order: -2; }
+    .deck-wrap { order: -1; }
+    .left [data-wallet] { order: 0; margin-top: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <header data-topbar></header>
+  <main class="hero">
+    <div class="left">
+      <div class="copy">
+        <h1 class="display" aria-label="Frontier Wrapped 2026"><span class="line">Frontier</span><span class="line">Wrapped <span class="yr" data-year>2026</span></span></h1>
+        <p class="sub">Your cards are dealt. <span class="dim">Add a wallet to unwrap them.</span></p>
+      </div>
+      <div data-wallet></div>
+    </div>
+    <div class="deck-wrap">
+      <div class="deck" data-deck></div>
+      <div class="deck-note mono"><span>Sealed until you add a wallet</span><span class="k">12 cards</span></div>
+    </div>
+  </main>
+</div>
+
+<script src="../shared/kit.js"></script>
+<script>
+(() => {
+'use strict';
+const { mountTopbar, mountWalletPanel, mountNav, odometer, reduced, isShot } = window.FTKit;
+
+mountTopbar(document.querySelector('[data-topbar]'));
+mountWalletPanel(document.querySelector('[data-wallet]'), { withHandle: 'collapsed', compactHelper: true });
+mountNav('unwrap');
+document.fonts.ready.then(() => odometer(document.querySelector('[data-year]'), '2026', { delay: 200 }));
+
+// sealed value: "$" "+" "%" "#" "," "." stay; digits/letters become strokes
+let K = 0;
+const seal = (str) => `<span class="seal" aria-label="hidden value">${[...str].map(ch => {
+  if (/[0-9]/.test(ch)) return `<i style="--k:${K++}"></i>`;
+  if (/[A-Z]/.test(ch)) return `<i class="${K % 3 === 0 ? 'v' : ''}" style="--k:${K++}"></i>`;
+  return `<span>${ch}</span>`;
+}).join('')}</span>`;
+
+const lock = '../assets/ft-lockup-white.svg';
+const CARDS = [
+  { n: 2, lab: 'Top trade', title: 'Your top trade<br>of 2026', vis: `
+      <svg class="chart" viewBox="0 0 320 120" preserveAspectRatio="none" style="width:100%;height:44%">
+        <path d="M0 96 H320" stroke="#1f1f1f"/>
+        <path class="line" d="M4 92 L40 88 L70 96 L104 74 L132 80 L170 52 L196 60 L232 30 L262 38 L300 10" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="7 5"/>
+        <rect x="0" y="88" width="8" height="8" fill="#fff"/><rect x="296" y="6" width="8" height="8" fill="#fff"/>
+      </svg>
+      <div class="stagger" style="margin-top:.8em">
+        <div class="row" style="--i:0"><span class="m">Entry → Exit</span><span>${seal('0.00041')} → ${seal('0.0193')}</span></div>
+        <div class="row" style="--i:1"><span class="m">Realised PnL</span><span class="big" style="font-size:1.9em">+$${seal('48,210')}</span></div>
+      </div>` },
+  { n: 4, lab: 'Best % return', title: 'Your best<br>% return', vis: `
+      <div class="stagger" style="display:flex;flex-direction:column;justify-content:flex-end;height:100%">
+        <div class="big" style="--i:0;font-size:5.4em">${seal('4,710')}%</div>
+        <div class="row" style="--i:1;border:0"><span class="m">Token</span><span>$${seal('WXYZ')}</span></div>
+      </div>` },
+  { n: 5, lab: 'Where you traded', title: 'Where you<br>traded', vis: `
+      <div class="apps stagger">
+        ${['FOMO', 'pump.fun', 'Axiom', 'Jupiter', 'Frontier'].map((a, i) => `<div style="--i:${i}"><span class="m">#${seal('0')}</span>${a}</div>`).join('')}
+      </div>` },
+  { n: 8, lab: 'Archetype', title: 'Your trader<br>archetype', vis: `
+      <div class="stagger" style="display:flex;flex-direction:column;justify-content:flex-end;height:100%;gap:.5em">
+        <div class="big" style="--i:0;font-size:2.9em">${seal('PATIENT')}<br>${seal('LEADER')}</div>
+        <div style="--i:1;color:#6a6a6a;font-size:.9em;line-height:1.35">Assigned from how you traded all year. Final names are kept until you unwrap.</div>
+      </div>` },
+  { n: 9, lab: 'Crates', title: 'Your crates', vis: `
+      <div class="crates stagger">
+        ${[['Sapphire', '$1M'], ['Obsidian', '$10M'], ['Diamond', '$50M']].map(([t, v], i) => `
+        <div class="crate" style="--i:${i}">
+          <svg viewBox="0 0 60 60" fill="none" stroke="${i === 2 ? '#fff' : '#6a6a6a'}" stroke-width="2"><path d="M30 6 54 18 30 30 6 18Z"/><path d="M6 18v26l24 12V30M54 18v26L30 56"/></svg>
+          <div><b>${t}</b><br><span>${v} vol · ${seal('00')}</span></div>
+        </div>`).join('')}
+      </div>` },
+  { n: 11, lab: 'Rank', title: 'Your Frontier<br>rank', vis: `
+      <div class="stagger" style="display:flex;flex-direction:column;justify-content:flex-end;height:100%">
+        <div class="big" style="--i:0;font-size:4.6em">#${seal('1,204')}</div>
+        <div class="row" style="--i:1"><span class="m">Percentile</span><span>Top ${seal('3')}%</span></div>
+        <div class="row" style="--i:2;border:0"><span class="m">Best finish</span><span>${seal('LONDON')}</span></div>
+      </div>` },
+];
+
+const deck = document.querySelector('[data-deck]');
+const CYCLE = 3000;
+deck.style.setProperty('--cycle', CYCLE + 'ms');
+deck.innerHTML = CARDS.map(c => `
+  <article class="card" aria-label="${c.title.replace('<br>', ' ')} — sealed">
+    <div class="segs">${Array.from({ length: 12 }, (_, i) => `<span class="seg ${i + 1 < c.n ? 'done' : ''} ${i + 1 === c.n ? 'active' : ''}"></span>`).join('')}</div>
+    <div class="lab"><span>${c.lab}</span><span>${String(c.n).padStart(2, '0')} / 12</span></div>
+    <h3>${c.title}</h3>
+    <div class="vis">${c.vis}</div>
+    <div class="foot"><img src="${lock}" alt=""><span>frontiertraders.com/wrapped</span></div>
+  </article>`).join('');
+const cards = [...deck.children];
+
+// fan positions: 0 = front
+const POS = [
+  { x: 0, y: 0, r: 0, s: 1 },
+  { x: -16, y: 2, r: -7, s: .97 },
+  { x: 16, y: 2, r: 7, s: .97 },
+  { x: -30, y: 6, r: -13, s: .94 },
+  { x: 30, y: 6, r: 13, s: .94 },
+  { x: 0, y: 10, r: 0, s: .9 },
+];
+let order = cards.map((_, i) => i);
+function layout(exitIdx = -1) {
+  order.forEach((ci, p) => {
+    const c = cards[ci], P = POS[Math.min(p, POS.length - 1)];
+    c.style.zIndex = String(50 - p);
+    c.classList.toggle('front', p === 0);
+    c.style.transform = `translate(${P.x}%, ${P.y}%) rotate(${P.r}deg) scale(${P.s})`;
+    c.style.opacity = p < POS.length ? '1' : '0';
+  });
+}
+layout();
+if (!reduced && !isShot) {
+  setInterval(() => {
+    const out = cards[order[0]];
+    out.style.zIndex = '60';
+    out.style.transform = 'translate(-70%, -6%) rotate(-24deg) scale(.92)';
+    out.style.opacity = '0';
+    setTimeout(() => {
+      order.push(order.shift());
+      // restart the front card's build animations
+      const f = cards[order[0]];
+      f.classList.remove('front'); void f.offsetWidth;
+      layout();
+    }, 420);
+  }, CYCLE);
+}
+})();
+</script>
+</body>
+</html>

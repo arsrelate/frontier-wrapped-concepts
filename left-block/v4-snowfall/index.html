@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>V4 Snowfall — Frontier Wrapped 2026</title>
+<link rel="stylesheet" href="../../shared/fonts.css">
+<link rel="stylesheet" href="../shared/page.css">
+</head>
+<body>
+<script src="../shared/page.js"></script>
+<script>
+/* V4 — Snowfall chart (the lattice skyline from Figma 51:2040, built by snow).
+   The year's skyline (same curve, seed and lattice as the "01 Assembly" export) assembles from FT strokes
+   falling like snowflakes and settling into their slots bottom-up; the lime peak lands last.
+   Flight model mirrors the Snowfall mode of the FT winter tool (engine.mjs → snowTarget): eased fall to
+   the exact slot, wind offset that decays to zero, sine turbulence, spin + flutter that settle in the last
+   28 % of the flight, slight depth (shorter/thinner strokes while in the air).
+   After the build: light snow keeps falling and melts on the skyline; strokes above the contour hover.
+   Pointer: in-flight flakes are blown away from the cursor (as in the tool); click or drag through the
+            chart to knock strokes loose — they are tossed up and snow back into place.
+   Idle:    every few seconds a gust knocks a patch off the skyline and it re-settles. */
+(() => {
+'use strict';
+const { mount, pointer, fitCanvas, rng, clamp, lerp, reduced, isShot } = window.FTPage;
+const ui = mount({ key: 'v4-snowfall' });
+const P = pointer(ui.art);
+
+const LIME = '#bbff3d';
+const smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
+const mix = (a, b, t) => a + (b - a) * t;
+const nearestA = (a, target) => target + Math.round((a - target) / Math.PI) * Math.PI;
+// snow parameters (FT tool units mapped to px)
+const SNOW = { fallSpeed: 1.15, wind: -16, turbulence: 22, spin: 120, depth: 40 };
+
+// the year's curve (identical to 01-assembly / the exported SVG)
+function curve(x, R) {
+  const trend = .08 + .78 * Math.pow(x, 1.45);
+  const swing = .055 * Math.sin(x * 13.5 + .6) + .035 * Math.sin(x * 29 + 2.1) + .02 * Math.sin(x * 61);
+  const dd = -.12 * Math.exp(-Math.pow((x - .38) / .06, 2)) - .1 * Math.exp(-Math.pow((x - .7) / .045, 2));
+  const tail = x > .9 ? -.9 * Math.pow(x - .9, 1.6) : 0;
+  return clamp(trend + swing + dd + tail + (R() - .5) * .03, .04, 1);
+}
+
+let W = 0, H = 0, CELL = 22, SW = 2, S = [], AMB = [], CONTOUR = [], BASE = 0, OX = 0, built = 0;
+const st = fitCanvas(ui.canvas, ({ w, h }) => build(w, h));
+
+function build(w, h) {
+  W = w; H = h;
+  CELL = w < 520 ? 17 : 22; SW = w < 520 ? 1.6 : 2;
+  const R = rng(2026);
+  const cols = Math.ceil(w / CELL) + 1;
+  BASE = h - (w < 520 ? 120 : 150);
+  const rows = Math.max(4, Math.floor((h * (w < 520 ? .46 : .6)) / CELL));
+  OX = (w - cols * CELL) / 2;
+  const heights = [];
+  for (let c = 0; c < cols; c++) heights.push(Math.max(1, Math.round(curve(c / (cols - 1), R) * rows)));
+  let pc = 0; heights.forEach((v, i) => { if (v >= heights[pc]) pc = i; });
+  heights[pc] = Math.min(rows + 1, heights[pc] + 1);
+  CONTOUR = heights.map(v => BASE - v * CELL);
+  const len = CELL * .62;
+  S = [];
+  const add = (tx, ty, ta, o) => S.push(Object.assign({ tx, ty, ta, len, r: R(), r2: R(), r3: R(), loose: null }, o));
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < heights[c]; r++) {
+      const top = r === heights[c] - 1;
+      const shade = Math.min(1, .22 + .62 * (r / rows) + (top ? .18 : 0));
+      const score = r / rows + R() * .12 + (c / cols) * .04;
+      add(OX + c * CELL + CELL / 2, BASE - (r + 1) * CELL, 0, { shade, score, peak: c === pc && top, col: c });
+      add(OX + c * CELL, BASE - r * CELL - CELL / 2, Math.PI / 2, { shade, score: score + .01, col: c });
+    }
+    // strokes that stay in the air above the skyline (as in the graphic), kept clear around the peak
+    const n = Math.abs(c - pc) <= 1 ? 0 : 1 + Math.floor(R() * 3);
+    for (let k = 0; k < n; k++) add(OX + c * CELL + R() * CELL, CONTOUR[c] - CELL * (.6 + R() * 1.9), R() * Math.PI, { shade: .18 + R() * .22, score: heights[c] / rows + .05 + R() * .1, hover: true, len: len * (.7 + R() * .4), col: c });
+  }
+  // arrival order: bottom rows first; the lime peak lands last
+  const order = S.filter(s => !s.peak).sort((a, b) => a.score - b.score);
+  const BUILD = 4.8;
+  order.forEach((s, i) => { s.arrival = .35 + (i / (order.length - 1)) * BUILD; });
+  S.filter(s => s.peak).forEach(s => { s.arrival = .35 + BUILD + .7; s.r2 = .5; });
+  for (const s of S) {
+    s.flight = Math.min(4.5, (2.8 + s.r * 2.2) / SNOW.fallSpeed);
+    s.start = s.arrival - s.flight; s.y0 = -CELL * 2; s.xo = 0; s.ao = 0;
+  }
+  built = .35 + BUILD + .7;
+  // light snow after the build (decorative flakes that melt on the skyline)
+  AMB = Array.from({ length: w < 520 ? 22 : 38 }, () => ({ x: R() * w, ph: R(), sp: 60 + R() * 60, r: R(), r2: R(), a: R() * Math.PI }));
+  if (reduced || isShot) for (const s of S) { s.start = -99; s.arrival = -98; }
+}
+
+const contourAt = x => CONTOUR[clamp(Math.floor((x - OX) / CELL), 0, CONTOUR.length - 1)];
+// toss a landed stroke up; it then snows back into its slot
+function knock(s, t, fx, fy, power = 1) {
+  if (s.loose || t < s.arrival) return;
+  const dx = s.tx - fx, dist = Math.hypot(dx, s.ty - fy) || 1;
+  s.loose = { t, vx: dx / dist * (80 + 160 * s.r) * power + (s.r2 - .5) * 120, vy: -(260 + 260 * s.r3) * power, spin: (s.r2 - .5) * 16 };
+}
+
+const t0 = performance.now();
+let last = t0, prev = { x: 0, y: 0 }, nextGust = 0;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const t = (now - t0) / 1000;
+  const { ctx } = st;
+  ctx.clearRect(0, 0, W, H);
+
+  // pointer: blow in-flight flakes; click / drag knocks landed strokes loose
+  const ptr = !P.idle() ? { x: P.x, y: P.y, vx: P.x - prev.x, strength: 1 } : null;
+  if (ptr) { prev = { x: P.x, y: P.y }; }
+  const hits = P.clicks.splice(0).map(c => ({ x: c.x, y: c.y, r: CELL * 3.2, p: 1 }));
+  if (P.down && !P.idle()) hits.push({ x: P.x, y: P.y, r: CELL * 1.6, p: .7 });
+  if (P.idle() && !reduced && t > built + 2 && t > nextGust) {
+    nextGust = t + 7 + Math.random() * 3;
+    const c = Math.floor(Math.random() * CONTOUR.length), x = OX + c * CELL + CELL / 2;
+    hits.push({ x, y: CONTOUR[c] + CELL * 1.5, r: CELL * 2.6, p: .8 });
+  }
+  if (hits.length) for (const s of S) for (const hh of hits) if (Math.hypot(s.tx - hh.x, s.ty - hh.y) < hh.r) knock(s, t, hh.x, hh.y + CELL * 2, hh.p);
+
+  ctx.lineCap = 'butt';
+  let peakDraw = null;
+  for (const s of S) {
+    let x = s.tx, y = s.ty, a = s.ta, depth = 1, air = 0;
+    if (s.loose) {
+      const L = s.loose, tau = t - L.t;
+      if (tau < .5) {                                          // ballistic toss
+        x = s.tx + L.vx * tau; y = s.ty + L.vy * tau + 450 * tau * tau; a = s.ta + L.spin * tau; air = 1;
+      } else {                                                 // then snow back down from there
+        s.start = L.t + .5; s.flight = 1.3 + s.r * 1.1; s.arrival = s.start + s.flight;
+        s.y0 = s.ty + L.vy * .5 + 450 * .25; s.xo = L.vx * .5; s.ao = L.spin * .5; s.loose = null;
+      }
+    }
+    if (!s.loose && t < s.arrival) {
+      if (t < s.start) continue;
+      const u = clamp((t - s.start) / s.flight), settle = smooth((u - .72) / .28), free = 1 - settle;
+      y = mix(s.y0, s.ty, u * (.74 + .26 * u));
+      x = s.tx + s.xo * (1 - u) - SNOW.wind * s.flight * (1 - u);
+      x += Math.sin(u * Math.PI * (2 + s.r * 2) + s.r2 * Math.PI * 2) * SNOW.turbulence * .9 * Math.sin(Math.PI * u);
+      a = s.ta + s.ao * (1 - settle) + (s.r2 - .5) * SNOW.spin / 100 * Math.PI * free + Math.sin(u * 7 + s.r * 10) * SNOW.spin / 150 * free;
+      depth = mix(1 - SNOW.depth / 100 * .52 * s.r3, 1, settle);
+      air = free;
+      if (ptr) {
+        const dx = x - ptr.x, dy = y - ptr.y;
+        const inf = Math.exp(-(dx * dx + dy * dy) / (CELL * CELL * 18)) * free;
+        x += (dx / (Math.hypot(dx, dy) || 1) * 70 + ptr.vx * 2) * inf; a += inf * .6;
+      }
+    } else if (s.hover && !reduced) {                           // strokes above the skyline keep drifting
+      x += Math.sin(t * .4 + s.r2 * 12) * 2; a += Math.sin(t * .6 + s.r * 6.28) * .35;
+    }
+    const alpha = s.hover ? s.shade : mix(s.shade, .92, air);
+    if (s.peak) { peakDraw = { x, y, a, depth, air }; continue; }
+    const c = Math.cos(a) * s.len * depth / 2, sn = Math.sin(a) * s.len * depth / 2;
+    ctx.strokeStyle = `rgba(255,255,255,${alpha.toFixed(3)})`;
+    ctx.lineWidth = SW * depth;
+    ctx.beginPath(); ctx.moveTo(x - c, y - sn); ctx.lineTo(x + c, y + sn); ctx.stroke();
+  }
+  // light snow that melts on the skyline
+  if (t > 1 && !reduced) {
+    const fadeIn = clamp((t - 1) / 3);
+    for (const f of AMB) {
+      const span = H + 40, y = ((t * f.sp + f.ph * span) % span) - 30;
+      const x = f.x + Math.sin(t * .7 + f.r * 9) * 18 - SNOW.wind * .4 * Math.sin(t * .2 + f.r2 * 6);
+      const line = contourAt(x) - CELL * .8;
+      if (y > line) continue;
+      const melt = clamp((line - y) / 60);
+      const a = f.a + t * (f.r2 - .5) * 2.4;
+      const c = Math.cos(a) * CELL * .32, sn = Math.sin(a) * CELL * .32;
+      ctx.strokeStyle = `rgba(255,255,255,${(.38 * melt * fadeIn).toFixed(3)})`;
+      ctx.lineWidth = SW * .8;
+      ctx.beginPath(); ctx.moveTo(x - c, y - sn); ctx.lineTo(x + c, y + sn); ctx.stroke();
+    }
+  }
+  // the peak: lime, lands last
+  if (peakDraw) {
+    const { x, y, a, depth } = peakDraw;
+    const c = Math.cos(a) * CELL * .62 * 1.2 * depth / 2, sn = Math.sin(a) * CELL * .62 * 1.2 * depth / 2;
+    ctx.strokeStyle = LIME; ctx.lineWidth = (SW + .7) * depth;
+    ctx.beginPath(); ctx.moveTo(x - c, y - sn); ctx.lineTo(x + c, y + sn); ctx.stroke();
+  }
+  ui.art.style.cursor = P.down ? 'grabbing' : 'crosshair';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
